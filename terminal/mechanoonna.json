@@ -1,0 +1,33 @@
+{
+  "scheme": {
+    "name": "Mechanoonna",
+    "background": "#1C1B19",
+    "foreground": "#F0E4C5",
+    "cursorColor": "#F0E4C5",
+    "selectionBackground": "#45413A",
+    "black": "#1C1B19",
+    "red": "#C5564A",
+    "green": "#A89984",
+    "yellow": "#EBDBB2",
+    "blue": "#908D88",
+    "purple": "#AFA499",
+    "cyan": "#D4BD99",
+    "white": "#FBF1C7",
+    "brightBlack": "#6B655C",
+    "brightRed": "#D94E38",
+    "brightGreen": "#C2A571",
+    "brightYellow": "#F7DF97",
+    "brightBlue": "#AAA090",
+    "brightPurple": "#CBAE8E",
+    "brightCyan": "#E7C07C",
+    "brightWhite": "#FFF8E8"
+  },
+  "defaults": {
+    "colorScheme": "Mechanoonna",
+    "font": { "face": "JetBrainsMono NF", "size": 11 },
+    "padding": "14",
+    "opacity": 90,
+    "useAcrylic": false,
+    "cursorShape": "filledBox"
+  }
+}

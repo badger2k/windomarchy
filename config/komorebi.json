@@ -1,0 +1,75 @@
+{
+  "$schema": "https://raw.githubusercontent.com/LGUG2Z/komorebi/v0.1.41/schema.json",
+  "app_specific_configuration_path": "$Env:USERPROFILE/applications.json",
+  "bar_configurations": [],
+  "window_hiding_behaviour": "Cloak",
+  "cross_monitor_move_behaviour": "Insert",
+  "window_container_behaviour": "Create",
+  "mouse_follows_focus": false,
+  "default_workspace_padding": 4,
+  "default_container_padding": 4,
+  "border": true,
+  "border_width": 2,
+  "border_offset": 0,
+  "border_style": "Square",
+  "border_implementation": "Komorebi",
+  "theme": {
+    "palette": "Custom",
+    "colours": {
+      "base_00": "#1c1b19",
+      "base_01": "#232220",
+      "base_02": "#45413a",
+      "base_03": "#6b655c",
+      "base_04": "#a89984",
+      "base_05": "#f0e4c5",
+      "base_06": "#fbf1c7",
+      "base_07": "#fff8e8",
+      "base_08": "#c5564a",
+      "base_09": "#e0905c",
+      "base_0a": "#ebdbb2",
+      "base_0b": "#c2a571",
+      "base_0c": "#e7c07c",
+      "base_0d": "#d4bd99",
+      "base_0e": "#cbae8e",
+      "base_0f": "#d94e38"
+    },
+    "single_border": "Base06",
+    "stack_border": "Base0B",
+    "monocle_border": "Base0C",
+    "floating_border": "Base09",
+    "unfocused_border": "Base02",
+    "stackbar_background": "Base01",
+    "stackbar_focused_text": "Base06",
+    "stackbar_unfocused_text": "Base04",
+    "bar_accent": "Base0D"
+  },
+  "stackbar": {
+    "height": 28,
+    "mode": "OnStack",
+    "tabs": {
+      "width": 300,
+      "font_family": "JetBrainsMono NF",
+      "font_size": 12
+    }
+  },
+  "animation": {
+    "enabled": false,
+    "duration": 250,
+    "style": "EaseOutQuint",
+    "fps": 60
+  },
+  "floating_window_aspect_ratio": "Widescreen",
+  "ignore_rules": [
+    {
+      "kind": "Exe",
+      "id": "Flow.Launcher.exe",
+      "matching_strategy": "Equals"
+    },
+    {
+      "kind": "Path",
+      "id": "(?i)\\\\(steamapps\\\\common|Epic Games|GOG Games|GOG Galaxy\\\\Games|XboxGames|Riot Games|EA Games|Ubisoft Game Launcher\\\\games|Rockstar Games)\\\\",
+      "matching_strategy": "Regex"
+    }
+  ],
+  "monitors": []
+}
