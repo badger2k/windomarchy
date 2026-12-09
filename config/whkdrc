@@ -15,9 +15,9 @@ win + ctrl + space          : pwsh -NoProfile -ExecutionPolicy Bypass -File "$en
 
 # --- Apps (Omarchy: config/hypr/bindings.conf) ---------------------
 win + return                : Start-Process wt
-win + shift + return        : $env:MOZ_DISABLE_SAFE_MODE_KEY = 1; Start-Process "{{BROWSER}}"
-win + shift + b             : $env:MOZ_DISABLE_SAFE_MODE_KEY = 1; Start-Process "{{BROWSER}}"
-win + shift + alt + b       : $env:MOZ_DISABLE_SAFE_MODE_KEY = 1; Start-Process "{{BROWSER}}" -ArgumentList "{{BROWSER_PRIVATE}}"
+win + shift + return        : & "$env:LOCALAPPDATA\OmarchyHelper\Open-DefaultBrowser.ps1"
+win + shift + b             : & "$env:LOCALAPPDATA\OmarchyHelper\Open-DefaultBrowser.ps1"
+win + shift + alt + b       : & "$env:LOCALAPPDATA\OmarchyHelper\Open-DefaultBrowser.ps1" -Private
 win + shift + f             : Start-Process explorer
 win + shift + n             : Start-Process notepad
 win + shift + m             : Start-Process "{{SPOTIFY}}"
