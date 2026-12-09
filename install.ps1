@@ -209,26 +209,6 @@ function Backup-Existing {
     if ($copied) { Write-Ok "backed up $copied existing file(s) to $script:BackupDir" }
 }
 
-function Get-DefaultBrowser {
-    $exe = $null
-    $progId = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice' -ErrorAction SilentlyContinue).ProgId
-    if ($progId) {
-        foreach ($root in 'HKCU:\Software\Classes', 'HKLM:\Software\Classes') {
-            $cmd = (Get-ItemProperty "$root\$progId\shell\open\command" -ErrorAction SilentlyContinue).'(default)'
-            if ($cmd) {
-                if ($cmd -match '^\s*"([^"]+)"') { $exe = $Matches[1] } else { $exe = ($cmd -split '\s+')[0] }
-                break
-            }
-        }
-    }
-    if (-not $exe -or -not (Test-Path $exe)) { $exe = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe" }
-    $leaf = (Split-Path $exe -Leaf).ToLower()
-    $private = '--incognito'                                                     # Chrome, Brave, Vivaldi, ...
-    if ($leaf -match 'firefox|librewolf|waterfox|floorp|zen|mullvad') { $private = '-private-window' }
-    elseif ($leaf -eq 'msedge.exe') { $private = '--inprivate' }
-    return @{ Exe = $exe; Private = $private }
-}
-
 function Install-KomorebiConfig([string]$Root) {
     Write-Step 'Writing komorebi, bar and hotkey configuration'
     Add-Type -AssemblyName System.Windows.Forms
@@ -272,13 +252,12 @@ function Install-KomorebiConfig([string]$Root) {
     $k.bar_configurations = $barPaths
     Write-Json "$HOME\komorebi.json" $k
 
-    # whkdrc: fill in this PC's browser + Spotify
-    $browser = Get-DefaultBrowser
+    # whkdrc: fill in this PC's Spotify (the browser hotkeys look up the default browser when pressed)
     $spotify = if (Test-Path "$env:APPDATA\Spotify\Spotify.exe") { "$env:APPDATA\Spotify\Spotify.exe" } else { 'spotify:' }
     $whkd = Get-Content (Join-Path $Root 'config\whkdrc') -Raw -Encoding UTF8
-    $whkd = $whkd.Replace('{{BROWSER}}', $browser.Exe).Replace('{{BROWSER_PRIVATE}}', $browser.Private).Replace('{{SPOTIFY}}', $spotify)
+    $whkd = $whkd.Replace('{{SPOTIFY}}', $spotify)
     Write-Utf8File "$HOME\.config\whkdrc" $whkd
-    Write-Ok "browser hotkeys -> $($browser.Exe)"
+    Write-Ok 'hotkeys written (browser keys open the current Windows default browser)'
 }
 
 function Install-TerminalTheme([string]$Root) {
@@ -359,7 +338,9 @@ function Install-Helper([string]$Root) {
     Write-Step 'Building OmarchyHelper (square corners, windows open at the cursor, workspace strip, Win key, weekday)'
     $dir = "$env:LOCALAPPDATA\OmarchyHelper"
     New-Item -ItemType Directory -Force -Path $dir | Out-Null
-    Copy-Item (Join-Path $Root 'tools\OmarchyHelper.cs'), (Join-Path $Root 'tools\WorkspaceStrip.cs'), (Join-Path $Root 'tools\WinKeyMask.cs') $dir -Force
+    Copy-Item (Join-Path $Root 'tools\OmarchyHelper.cs'), (Join-Path $Root 'tools\WorkspaceStrip.cs'), (Join-Path $Root 'tools\WinKeyMask.cs'),
+              (Join-Path $Root 'tools\Open-DefaultBrowser.ps1') $dir -Force
+    Unblock-File "$dir\Open-DefaultBrowser.ps1" -ErrorAction SilentlyContinue   # run by whkd on the browser hotkeys
     $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
     if (-not (Test-Path $csc)) { Write-Note '.NET Framework C# compiler not found; skipping.'; return }
     & $csc /nologo /target:winexe /optimize+ /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Core.dll `

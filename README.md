@@ -87,7 +87,7 @@ It also:
 |---|---|
 | Win+Space (or Alt+Space) | launcher |
 | Win+Enter | terminal |
-| Win+Shift+B / Win+Shift+Enter | default browser (Win+Shift+Alt+B private) |
+| Win+Shift+B / Win+Shift+Enter | Windows' current default browser (Win+Shift+Alt+B private window) |
 | Win+Shift+F / N / M | Explorer / Notepad / Spotify |
 | Win+Q / Win+W | close window |
 | Win+T | toggle floating |
@@ -140,7 +140,7 @@ Notes:
 install.ps1 / install.cmd        installer
 config/komorebi.json             komorebi (monitors + bars filled in by the installer)
 config/komorebi.bar.json         bar template (one copy per monitor)
-config/whkdrc                    hotkeys ({{BROWSER}} / {{SPOTIFY}} filled in by the installer)
+config/whkdrc                    hotkeys ({{SPOTIFY}} filled in by the installer)
 themes/themes.json               all themes: Omarchy colors.toml values + wallpaper URLs
 flowlauncher/Omarchy.xaml.tpl    Flow Launcher theme template
 firefox/omarchy-theme.css.tpl    Firefox / LibreWolf theme template
@@ -152,6 +152,7 @@ tools/Update-ThemeList.ps1       regenerates themes.json from Omarchy
 tools/OmarchyHelper.cs           helper: square corners, spawn windows at the cursor, weekday
 tools/WorkspaceStrip.cs          helper: workspace numbers on the bar
 tools/WinKeyMask.cs              helper: Windows key alone doesn't open Start
+tools/Open-DefaultBrowser.ps1    browser hotkeys: starts the browser currently set as default in Windows
 tools/Set-BarWeekday.ps1         German weekday updater for the bar
 ```
 
