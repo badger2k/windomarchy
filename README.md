@@ -80,13 +80,19 @@ It also:
     stayed floating. If such an app window is in front for a second without being tiled, the helper asks komorebi
     to manage it (`komorebic manage`, so komorebi's own ignore and float rules still apply). Each window is tried
     once, and a window you untile with `komorebic unmanage` stays untiled. Turn off with `--no-auto-manage`
+  - **keeps the bars running**: the bar with the system tray always sits on the display Windows calls the main
+    display, the other bar gets the other monitor, and only as many bars run as there are monitors. komorebi numbers
+    monitors in detection order, which changes when a display is switched off (e.g. Sunshine/Moonlight streaming with
+    only one display active), so the monitor index in the bar configs is rewritten to match. Bars that crash (komorebi-bar
+    can crash in the graphics driver when displays change) are restarted, and the bars are kept out of the taskbar.
+    Turn off with `--no-bar-manager`
 - opens Flow Launcher on the monitor under the cursor
 - turns off komorebi's "mouse follows focus", so the cursor never jumps between monitors
 - writes the **German weekday** into the bar each day (komorebi-bar only knows English day names): OmarchyHelper
   does it at midnight, a scheduled task is the fallback
 - turns off all window animations: komorebi's movement animations and Windows' open/close/minimize animations
 - leaves games alone: komorebi and the helper ignore anything installed under `steamapps\common`, Epic Games,
-  GOG, Xbox, Riot, EA, Ubisoft or Rockstar game folders, so games keep their own resolution and fullscreen
+  GOG, Xbox, Riot, EA, Ubisoft or Rockstar game folders, plus the Moonlight streaming client, so they keep their own resolution and fullscreen
 - auto-hides the Windows taskbar and enables autostart for everything
 
 ## Keybindings
@@ -160,6 +166,7 @@ tools/Update-ThemeList.ps1       regenerates themes.json from Omarchy
 tools/OmarchyHelper.cs           helper: square corners, spawn windows at the cursor, weekday
 tools/WorkspaceStrip.cs          helper: workspace numbers on the bar
 tools/WinKeyMask.cs              helper: Windows key alone doesn't open Start
+tools/BarManager.cs              helper: bars on the right monitors, restarted after crashes, no taskbar button
 tools/Open-DefaultBrowser.ps1    browser hotkeys: starts the browser currently set as default in Windows
 tools/Set-BarWeekday.ps1         German weekday updater for the bar
 ```

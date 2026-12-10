@@ -8,9 +8,10 @@
 //  4. The Windows key alone no longer opens Start (see WinKeyMask.cs).
 //
 //  5. Tiles app windows komorebi missed because they got their title bar late.
+//  6. Keeps komorebi-bar running: tray bar on the Windows main display, restarts after crashes (see BarManager.cs).
 //
-// Flags: --no-square-corners   --no-spawn-at-cursor   --no-workspaces   --keep-start-menu-key   --no-auto-manage   --log
-// Build: csc /target:winexe /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Core.dll OmarchyHelper.cs WorkspaceStrip.cs WinKeyMask.cs
+// Flags: --no-square-corners   --no-spawn-at-cursor   --no-workspaces   --keep-start-menu-key   --no-auto-manage   --no-bar-manager   --log
+// Build: csc /target:winexe /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Core.dll /r:System.Management.dll OmarchyHelper.cs WorkspaceStrip.cs WinKeyMask.cs BarManager.cs
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -71,7 +72,7 @@ static class OmarchyHelper
     [DllImport("user32.dll")] static extern IntPtr DispatchMessage(ref MSG msg);
 
     // ---------------------------------------------------------------- state
-    static bool squareCorners = true, spawnAtCursor = true, workspaces = true, maskWinKey = true, autoManage = true;
+    static bool squareCorners = true, spawnAtCursor = true, workspaces = true, maskWinKey = true, autoManage = true, barManager = true;
     static string logPath;                                // --log: write decisions to %TEMP%\OmarchyHelper.log
     static void Log(string s) { if (logPath != null) try { System.IO.File.AppendAllText(logPath, DateTime.Now.ToString("HH:mm:ss.fff ") + s + Environment.NewLine); } catch { } }
     static readonly HashSet<IntPtr> seen = new HashSet<IntPtr>();
@@ -101,7 +102,7 @@ static class OmarchyHelper
 
     // Games are left alone (no moving): fullscreen games break when moved or resized.
     static readonly System.Text.RegularExpressions.Regex gamePath = new System.Text.RegularExpressions.Regex(
-        @"\\(steamapps\\common|Epic Games|GOG Games|GOG Galaxy\\Games|XboxGames|Riot Games|EA Games|Ubisoft Game Launcher\\games|Rockstar Games)\\",
+        @"\\(steamapps\\common|Epic Games|GOG Games|GOG Galaxy\\Games|XboxGames|Riot Games|EA Games|Ubisoft Game Launcher\\games|Rockstar Games|Moonlight Game Streaming)\\",
         System.Text.RegularExpressions.RegexOptions.IgnoreCase);
     static bool IsGame(IntPtr h) { return gamePath.IsMatch(ProcessPath(h)); }
 
@@ -408,6 +409,7 @@ static class OmarchyHelper
             if (a == "--no-square-corners") squareCorners = false;
             if (a == "--no-spawn-at-cursor") spawnAtCursor = false;
             if (a == "--no-auto-manage") autoManage = false;
+            if (a == "--no-bar-manager") barManager = false;
             if (a == "--no-workspaces") workspaces = false;
             if (a == "--keep-start-menu-key") maskWinKey = false;
             if (a == "--log") logPath = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "OmarchyHelper.log");
@@ -424,9 +426,10 @@ static class OmarchyHelper
                             WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
             // WinForms message loop: pumps the WinEvent hooks and the workspace strip windows
             System.Threading.SynchronizationContext.SetSynchronizationContext(new System.Windows.Forms.WindowsFormsSynchronizationContext());
-            if ((workspaces || spawnAtCursor || autoManage) && komorebic != null) WorkspaceStrip.Start(RunKomorebic, Log, workspaces);   // komorebi state feed
+            if ((workspaces || spawnAtCursor || autoManage || barManager) && komorebic != null) WorkspaceStrip.Start(RunKomorebic, Log, workspaces);   // komorebi state feed
             if (spawnAtCursor && komorebic != null) StartCursorFocus();
             if (autoManage && komorebic != null) StartAutoManage();
+            if (barManager && komorebic != null) BarManager.Start(komorebic, Log);
             StartWeekday();
             if (maskWinKey && !WinKeyMask.Start()) Log("win key mask: hook failed");
             System.Windows.Forms.Application.Run();

@@ -335,16 +335,16 @@ function Get-HelperArgs {
 }
 
 function Install-Helper([string]$Root) {
-    Write-Step 'Building OmarchyHelper (square corners, windows open at the cursor, workspace strip, Win key, weekday)'
+    Write-Step 'Building OmarchyHelper (square corners, windows open at the cursor, workspace strip, Win key, bars, weekday)'
     $dir = "$env:LOCALAPPDATA\OmarchyHelper"
     New-Item -ItemType Directory -Force -Path $dir | Out-Null
-    Copy-Item (Join-Path $Root 'tools\OmarchyHelper.cs'), (Join-Path $Root 'tools\WorkspaceStrip.cs'), (Join-Path $Root 'tools\WinKeyMask.cs'),
+    Copy-Item (Join-Path $Root 'tools\OmarchyHelper.cs'), (Join-Path $Root 'tools\WorkspaceStrip.cs'), (Join-Path $Root 'tools\WinKeyMask.cs'), (Join-Path $Root 'tools\BarManager.cs'),
               (Join-Path $Root 'tools\Open-DefaultBrowser.ps1') $dir -Force
     Unblock-File "$dir\Open-DefaultBrowser.ps1" -ErrorAction SilentlyContinue   # run by whkd on the browser hotkeys
     $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
     if (-not (Test-Path $csc)) { Write-Note '.NET Framework C# compiler not found; skipping.'; return }
-    & $csc /nologo /target:winexe /optimize+ /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Core.dll `
-        /out:"$dir\OmarchyHelper.exe" "$dir\OmarchyHelper.cs" "$dir\WorkspaceStrip.cs" "$dir\WinKeyMask.cs" | Out-Host
+    & $csc /nologo /target:winexe /optimize+ /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Core.dll /r:System.Management.dll `
+        /out:"$dir\OmarchyHelper.exe" "$dir\OmarchyHelper.cs" "$dir\WorkspaceStrip.cs" "$dir\WinKeyMask.cs" "$dir\BarManager.cs" | Out-Host
     if ($LASTEXITCODE -ne 0) { Write-Note 'OmarchyHelper failed to compile; skipping.'; return }
 
     $startup = [Environment]::GetFolderPath('Startup')

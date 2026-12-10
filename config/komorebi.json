@@ -67,8 +67,13 @@
     },
     {
       "kind": "Path",
-      "id": "(?i)\\\\(steamapps\\\\common|Epic Games|GOG Games|GOG Galaxy\\\\Games|XboxGames|Riot Games|EA Games|Ubisoft Game Launcher\\\\games|Rockstar Games)\\\\",
+      "id": "(?i)\\\\(steamapps\\\\common|Epic Games|GOG Games|GOG Galaxy\\\\Games|XboxGames|Riot Games|EA Games|Ubisoft Game Launcher\\\\games|Rockstar Games|Moonlight Game Streaming)\\\\",
       "matching_strategy": "Regex"
+    },
+    {
+      "kind": "Exe",
+      "id": "Moonlight.exe",
+      "matching_strategy": "Equals"
     }
   ],
   "monitors": [],
