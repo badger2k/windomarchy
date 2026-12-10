@@ -295,7 +295,8 @@ static class StatusWidgets
         public void Track(Rectangle mon)
         {
             if (mon != monitor) { monitor = mon; bar = IntPtr.Zero; }
-            if (bar == IntPtr.Zero || !IsWindow(bar)) bar = FindBar();
+            RECT cur;      // re-check every time: a restarting bar can sit at another monitor's corner for a moment
+            if (bar == IntPtr.Zero || !IsWindow(bar) || !GetWindowRect(bar, out cur) || cur.Left != monitor.Left || cur.Top != monitor.Top) bar = FindBar();
             if (bar == IntPtr.Zero || !IsWindowVisible(bar)) { if (Visible) Hide(); return; }
             uint dpi = GetDpiForWindow(bar);
             float s = dpi == 0 ? 1f : dpi / 96f;

@@ -90,6 +90,9 @@ It also:
     komorebi-bar's own CPU widget), a volume widget (click: sound panel, right-click: mute, scroll: volume) and a
     network widget (Ethernet / Wi-Fi with signal; click: network panel), drawn in the theme colours.
     Turn off with `--no-status` or in Settings > Bar
+  - **Scrolling layout on several monitors**: komorebi parks the columns scrolled out of view next to the monitor, which
+    puts them on top of the neighbouring display. The helper clips those windows (and their komorebi border) to their own
+    monitor, so only what is on that monitor is drawn. Turn off with `--no-scroll-clip`
 - opens Flow Launcher on the monitor under the cursor
 - turns off komorebi's "mouse follows focus", so the cursor never jumps between monitors
 - writes the **German weekday** into the bar each day (komorebi-bar only knows English day names): OmarchyHelper
@@ -107,7 +110,8 @@ modelled on Omarchy's menu and its Super+Ctrl panels:
 | Page | What you can change |
 |---|---|
 | Bar | which widgets show, and where (left / center / right, order); bar height, font size, spacing |
-| Windows | gaps between windows and at the screen edge, window border, mouse follows focus, focus follows mouse, animations |
+| Tray | which app icons the system tray on the bar shows (hidden ones sit behind the tray's arrow) |
+| Windows | gaps between windows and at the screen edge, window border, mouse follows focus, animations, focus follows mouse: Windows' own (hover to activate, also floating windows) or masir (komorebi's, tiled windows only) |
 | Workspaces | tiling layout per monitor and workspace; tiling on / off per workspace (saved in `komorebi.json`, so it is remembered) |
 | Keybindings | every whkd shortcut: search, change, add (pick an action or a program, or type a command), remove, restore the original |
 | Sound | output / input volume and mute, default output and input device |
@@ -196,6 +200,7 @@ tools/WorkspaceStrip.cs          helper: workspace numbers on the bar
 tools/WinKeyMask.cs              helper: Windows key alone doesn't open Start
 tools/BarManager.cs              helper: bars on the right monitors, restarted after crashes, no taskbar button
 tools/StatusWidgets.cs           helper: CPU, sound and network widgets on the bar
+tools/ScrollingViewport.cs       helper: keeps windows of the Scrolling layout on their own monitor
 tools/OmarchySettings.cs         settings menu and the sound / network panels (Win+Alt+Space)
 tools/SystemApis.cs              volume, audio devices, Wi-Fi and network status (shared)
 tools/Json.cs                    JSON reading / writing that keeps the config files tidy (shared)

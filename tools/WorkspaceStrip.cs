@@ -97,6 +97,7 @@ static class WorkspaceStrip
         public List<string> Names = new List<string>();
         public List<bool> Occupied = new List<bool>();
         public bool IsFocusedMonitor;
+        public List<long> ScrollingHwnds = new List<long>();   // windows on this monitor's workspaces with the Scrolling layout
     }
 
     // Latest komorebi state, also used by OmarchyHelper's cursor-focus logic (runs even without the strip).
@@ -231,6 +232,12 @@ static class WorkspaceStrip
                              || Get(ws, "maximized_window") != null || Count(Get(ws, "floating_windows")) > 0;
                 var name = Get(ws, "name") as string;
                 ms.Names.Add(string.IsNullOrEmpty(name) ? (w + 1).ToString() : name);
+                if (Get(Get(ws, "layout"), "Default") as string == "Scrolling")
+                {
+                    var wins = new HashSet<long>();
+                    CollectHwnds(Get(ws, "containers"), wins);
+                    ms.ScrollingHwnds.AddRange(wins);
+                }
                 ms.Occupied.Add(occupied);
             }
             result.Add(ms);
@@ -347,7 +354,9 @@ static class WorkspaceStrip
         public void Track()
         {
             if (state == null) return;
-            if (bar == IntPtr.Zero || !IsWindow(bar)) bar = FindBar();
+            // re-check the bar every time: a restarting bar window can sit at another monitor's corner for a moment
+            RECT cur;
+            if (bar == IntPtr.Zero || !IsWindow(bar) || !GetWindowRect(bar, out cur) || cur.Left != state.Rect.Left || cur.Top != state.Rect.Top) bar = FindBar();
             if (bar == IntPtr.Zero || !IsWindowVisible(bar) || IsIconic(bar)) { if (Visible) Hide(); return; }
 
             uint dpi = GetDpiForWindow(bar);

@@ -35,6 +35,7 @@ static class BarManager
     [ComImport, Guid("56FDF344-FD6D-11d0-958A-006097C9A090")] class TaskbarList { }
 
     const int GWL_EXSTYLE = -20;
+    const long WS_EX_NOACTIVATE = 0x08000000;
     const long WS_EX_TOOLWINDOW = 0x80, WS_EX_APPWINDOW = 0x40000;
 
     static string barExe, configHome;
@@ -43,6 +44,8 @@ static class BarManager
     static readonly Dictionary<string, int> missingTicks = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
     static readonly Dictionary<string, List<int>> starts = new Dictionary<string, List<int>>(StringComparer.OrdinalIgnoreCase);
     static string lastLayout = "";
+    static readonly Dictionary<string, int> hungTicks = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+    [DllImport("user32.dll")] static extern bool IsHungAppWindow(IntPtr h);
     static readonly HashSet<string> restartRequests = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
     // komorebi-bar hot-reloads its widgets but keeps its padding until it restarts
@@ -120,6 +123,14 @@ static class BarManager
                 if (isRunning) { log("bars: no monitor for " + Path.GetFileName(cfg) + ", stopping it"); Kill(pids); }
                 continue;
             }
+            // komorebi-bar sometimes hangs in the graphics driver when displays change: restart it after ~12 s
+            if (isRunning && !changed.Contains(cfg))
+            {
+                int hung; hungTicks.TryGetValue(cfg, out hung);
+                hung = Hung(pids) ? hung + 1 : 0;
+                hungTicks[cfg] = hung;
+                if (hung >= 4) { log("bars: " + Path.GetFileName(cfg) + " is not responding, restarting it"); changed.Add(cfg); hungTicks[cfg] = 0; }
+            }
             if (isRunning && changed.Contains(cfg)) { Kill(pids); isRunning = false; missingTicks[cfg] = 1; }
             if (isRunning) { missingTicks[cfg] = 0; continue; }
 
@@ -187,6 +198,14 @@ static class BarManager
         return true;
     }
 
+    static bool Hung(List<int> pids)
+    {
+        foreach (var pid in pids)
+            try { using (var p = Process.GetProcessById(pid)) { var h = p.MainWindowHandle; if (h != IntPtr.Zero && IsHungAppWindow(h)) return true; } }
+            catch { }
+        return false;
+    }
+
     // running komorebi-bar processes by config path
     static Dictionary<string, List<int>> RunningBars(List<string> configs)
     {
@@ -218,8 +237,11 @@ static class BarManager
             uint pid; GetWindowThreadProcessId(h, out pid);
             if (!pids.Contains((int)pid) || !IsWindowVisible(h) || GetWindow(h, 4) != IntPtr.Zero) return true;
             long ex = GetWindowLongPtr(h, GWL_EXSTYLE).ToInt64();
-            if ((ex & WS_EX_TOOLWINDOW) != 0 && (ex & WS_EX_APPWINDOW) == 0) return true;
-            SetWindowLongPtr(h, GWL_EXSTYLE, new IntPtr((ex | WS_EX_TOOLWINDOW) & ~WS_EX_APPWINDOW));
+            bool taskbarOk = (ex & WS_EX_TOOLWINDOW) != 0 && (ex & WS_EX_APPWINDOW) == 0;
+            if (taskbarOk && (ex & WS_EX_NOACTIVATE) != 0) return true;
+            // no-activate: clicking or hovering the bar (Windows' focus-follows-mouse) never takes focus from the windows
+            SetWindowLongPtr(h, GWL_EXSTYLE, new IntPtr((ex | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE) & ~WS_EX_APPWINDOW));
+            if (taskbarOk) return true;
             try
             {
                 if (taskbar == null) { taskbar = (ITaskbarList)new TaskbarList(); taskbar.HrInit(); }

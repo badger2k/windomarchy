@@ -725,7 +725,7 @@ class BarPage : Page
         new[] { "Media", "Now playing", "center" },
         new[] { "Komorebi", "komorebi workspaces + layout", "left" },
         new[] { "Systray", "System tray", "right" },
-        new[] { "Network", "Network traffic (komorebi-bar)", "right" },
+        new[] { "Network", "Network usage (download / upload speed)", "right" },
         new[] { "Memory", "Memory usage", "right" },
         new[] { "Cpu", "CPU usage (komorebi-bar icon)", "right" },
         new[] { "Storage", "Disk usage", "right" },
@@ -807,6 +807,11 @@ class BarPage : Page
             helper = HelperSettings.Load();
             helper[key] = on;
             try { HelperSettings.Save(helper); Say(label + (on ? " shown" : " hidden")); } catch (Exception e) { Fail(e.Message); }
+            if (key == "bar_cpu" && on)
+            {
+                var cpu = widgets.FirstOrDefault(x => x.Kind == "Cpu");
+                if (cpu != null && cpu.On) { cpu.On = false; Queue(); Render(); }
+            }
         };
         Body.Add(new Row(label, hint, t), 0);
     }
@@ -818,7 +823,20 @@ class BarPage : Page
         pos.Index = Array.IndexOf(Positions, w.Pos);
         var up = new Btn("\u2191", false) { Width = Theme.Px(30) };
         var down = new Btn("\u2193", false) { Width = Theme.Px(30) };
-        t.Changed += on => { w.On = on; Queue(); };
+        t.Changed += on =>
+        {
+            w.On = on;
+            // komorebi-bar's Network widget only shows an icon unless activity is switched on
+            if (on && w.Kind == "Network") { w.Settings["show_activity"] = true; w.Settings["show_total_activity"] = false; }
+            // komorebi-bar's CPU widget and the Omarchy CPU gauge replace each other
+            if (on && w.Kind == "Cpu" && HelperSettings.Flag(HelperSettings.Load(), "bar_cpu", true))
+            {
+                helper = HelperSettings.Load(); helper["bar_cpu"] = false;
+                try { HelperSettings.Save(helper); } catch { }
+                Render();
+            }
+            Queue();
+        };
         pos.Changed += i =>
         {
             w.Pos = Positions[i];
@@ -829,7 +847,8 @@ class BarPage : Page
         };
         up.Pressed += delegate { MoveWidget(w, -1); };
         down.Pressed += delegate { MoveWidget(w, 1); };
-        string where = w.Kind == "Systray" ? "Only on the bar of the Windows main display" : null;
+        string where = w.Kind == "Systray" ? "Main display only; pick its icons on the Tray page"
+                     : w.Kind == "Cpu" ? "komorebi-bar's icon; turning it on turns the Omarchy CPU gauge off" : null;
         Body.Add(new Row(w.Label, where, pos, up, down, t), 0);
     }
 
@@ -844,6 +863,18 @@ class BarPage : Page
     }
 
     void Queue() { saveTimer.Stop(); saveTimer.Start(); }
+
+    // the Tray page edits the Systray settings directly: keep what is in the file
+    static Dictionary<string, object> CurrentSystray(Dictionary<string, object> bar)
+    {
+        foreach (var side in Positions)
+            foreach (var w in Json.List(Json.Get(bar, side + "_widgets")))
+            {
+                var s = Json.Obj(Json.Get(w, "Systray"));
+                if (s != null) return s;
+            }
+        return null;
+    }
 
     void Save()
     {
@@ -862,6 +893,8 @@ class BarPage : Page
                         if (w.Kind == "Komorebi" && !w.On) continue;       // no "enable" switch for this one
                         var s = new Dictionary<string, object>(w.Settings);
                         if (w.Kind != "Komorebi") s["enable"] = w.On;
+                        if (w.Kind == "Cpu" && HelperSettings.Flag(HelperSettings.Load(), "bar_cpu", true)) s["enable"] = false;
+                        if (w.Kind == "Systray") { var cur = CurrentSystray(bar); if (cur != null) foreach (var kv in cur) if (kv.Key != "enable") s[kv.Key] = kv.Value; }
                         list.Add(new Dictionary<string, object> { { w.Kind, s } });
                     }
                     bar[pos + "_widgets"] = list;
@@ -880,6 +913,150 @@ class BarPage : Page
             Say("Bar updated");
         }
         catch (Exception e) { Fail("Could not save the bar: " + e.Message); }
+    }
+}
+
+// ---------------------------------------------------------------------- tray
+// Which icons komorebi-bar's system tray shows. Windows lists every app that ever put an icon in the tray under
+// HKCU\Control Panel\NotifyIconSettings; komorebi-bar hides icons whose exe is in the Systray "hidden_icons" list.
+class TrayPage : Page
+{
+    public TrayPage() : base("tray", "Tray", "Which icons the system tray on the bar shows (on the Windows main display).") { }
+
+    class App { public string Exe, Name; public bool Running; }
+
+    static readonly Dictionary<string, Environment.SpecialFolder> KnownFolders = new Dictionary<string, Environment.SpecialFolder>(StringComparer.OrdinalIgnoreCase)
+    {
+        { "{6D809377-6AF0-444B-8957-A3773F02200E}", Environment.SpecialFolder.ProgramFiles },
+        { "{7C5A40EF-A0FB-4BFC-874A-C0F2E0B9FA8E}", Environment.SpecialFolder.ProgramFilesX86 },
+        { "{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}", Environment.SpecialFolder.System },
+        { "{D65231B0-B2F1-4857-A4CE-A8E7C6EA7D27}", Environment.SpecialFolder.SystemX86 },
+        { "{F38BF404-1D43-42F2-9305-67DE0B28FC23}", Environment.SpecialFolder.Windows },
+    };
+
+    protected override void Build()
+    {
+        Body.SuspendLayout();
+        Body.Clear();
+        var cfgs = TrayConfigs();
+        if (cfgs.Count == 0)
+        {
+            Body.Add(new Note("The system tray widget is turned off. Turn it on on the Bar page.", 1), 0);
+            Body.ResumeLayout();
+            return;
+        }
+        var hidden = Hidden(cfgs[0]);
+        Body.Add(new Heading("Icons", "Off moves the icon behind the \u203A arrow in the tray. Apps that are not running are listed too"), 0);
+        foreach (var a in Apps(hidden))
+        {
+            var t = new Toggle { Checked = !hidden.Contains(a.Exe) };
+            string exe = a.Exe, name = a.Name;
+            t.Changed += on => SetHidden(exe, name, !on);
+            Body.Add(new Row(a.Name, a.Exe + (a.Running ? "" : "   (not running)"), t), 0);
+        }
+        Body.Space(20);
+        Body.ResumeLayout();
+    }
+
+    static List<string> TrayConfigs()
+    {
+        return HelperSettings.BarConfigs().Where(c => { try { return File.ReadAllText(c).Contains("\"Systray\""); } catch { return false; } }).ToList();
+    }
+
+    static Dictionary<string, object> Systray(Dictionary<string, object> bar)
+    {
+        foreach (var side in new[] { "left_widgets", "center_widgets", "right_widgets" })
+            foreach (var w in Json.List(Json.Get(bar, side)))
+            {
+                var s = Json.Obj(Json.Get(w, "Systray"));
+                if (s != null) return s;
+            }
+        return null;
+    }
+
+    static HashSet<string> Hidden(string cfg)
+    {
+        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var s = Systray(Json.ReadFile(cfg));
+        if (s != null) foreach (var rule in Json.List(Json.Get(s, "hidden_icons"))) { var e = rule as string; if (e != null) set.Add(e); }
+        return set;
+    }
+
+    static List<App> Apps(HashSet<string> hidden)
+    {
+        var apps = new Dictionary<string, App>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            using (var root = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Control Panel\NotifyIconSettings"))
+                if (root != null)
+                    foreach (var id in root.GetSubKeyNames())
+                        using (var k = root.OpenSubKey(id))
+                        {
+                            var path = k == null ? null : k.GetValue("ExecutablePath") as string;
+                            if (string.IsNullOrEmpty(path)) continue;
+                            var m = Regex.Match(path, @"^(\{[0-9A-Fa-f-]+\})(.*)$");
+                            Environment.SpecialFolder f;
+                            if (m.Success && KnownFolders.TryGetValue(m.Groups[1].Value, out f))
+                                path = Environment.GetFolderPath(f) + m.Groups[2].Value;
+                            string exe = Path.GetFileName(path);
+                            if (string.IsNullOrEmpty(exe) || apps.ContainsKey(exe)) continue;
+                            apps[exe] = new App { Exe = exe, Name = FriendlyName(exe, path) };
+                        }
+        }
+        catch { }
+        foreach (var h in hidden) if (!apps.ContainsKey(h)) apps[h] = new App { Exe = h, Name = Path.GetFileNameWithoutExtension(h) };
+        foreach (var a in apps.Values) a.Running = Process.GetProcessesByName(Path.GetFileNameWithoutExtension(a.Exe)).Length > 0;
+        return apps.Values.OrderByDescending(a => a.Running).ThenBy(a => a.Name, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    static string FriendlyName(string exe, string path)
+    {
+        if (exe.Equals("explorer.exe", StringComparison.OrdinalIgnoreCase)) return "Windows (sound, network, Bluetooth, ...)";
+        try
+        {
+            if (File.Exists(path))
+            {
+                var d = FileVersionInfo.GetVersionInfo(path).FileDescription;
+                if (!string.IsNullOrWhiteSpace(d)) return d.Trim();
+            }
+        }
+        catch { }
+        return Path.GetFileNameWithoutExtension(exe);
+    }
+
+    void SetHidden(string exe, string name, bool hide)
+    {
+        try
+        {
+            foreach (var cfg in TrayConfigs())
+            {
+                var bar = Json.ReadFile(cfg);
+                var s = Systray(bar);
+                if (s == null) continue;
+                var list = Json.List(Json.Get(s, "hidden_icons")).Where(r => !(r is string && string.Equals((string)r, exe, StringComparison.OrdinalIgnoreCase))).ToList();
+                if (hide) list.Add(exe);
+                if (list.Count > 0) s["hidden_icons"] = list; else s.Remove("hidden_icons");
+                Json.WriteFile(cfg, bar);
+            }
+            Say(name + (hide ? " hidden" : " shown"));
+        }
+        catch (Exception e) { Fail(e.Message); }
+    }
+}
+
+// Windows' built-in focus follows mouse (Ease of Access: "Activate a window by hovering over it with the mouse")
+static class NativeTracking
+{
+    [DllImport("user32.dll")] static extern bool SystemParametersInfo(uint action, uint ui, ref int pv, uint winIni);
+    [DllImport("user32.dll")] static extern bool SystemParametersInfo(uint action, uint ui, IntPtr pv, uint winIni);
+    const uint GET = 0x1000, SET = 0x1001, SET_ZORDER = 0x100D, SET_TIMEOUT = 0x2003, SAVE = 0x1 | 0x2;
+    public static bool Get() { int v = 0; SystemParametersInfo(GET, 0, ref v, 0); return v != 0; }
+    public static void Set(bool on, int delayMs)
+    {
+        SystemParametersInfo(SET, 0, new IntPtr(on ? 1 : 0), SAVE);
+        if (!on) return;
+        SystemParametersInfo(SET_ZORDER, 0, IntPtr.Zero, SAVE);              // focus only, never bring to front
+        SystemParametersInfo(SET_TIMEOUT, 0, new IntPtr(delayMs), SAVE);
     }
 }
 
@@ -912,9 +1089,10 @@ class WindowsPage : Page
         var mff = new Toggle { Checked = Json.Bool(Json.Get(cfg, "mouse_follows_focus"), false) };
         mff.Changed += on => { Set("mouse_follows_focus", on); Sys.KAsync("mouse-follows-focus " + (on ? "enable" : "disable")); Say("Mouse follows focus " + (on ? "on" : "off")); };
         Body.Add(new Row("Mouse follows focus", "Move the cursor to windows focused with the keyboard", mff), 0);
-        var ffm = new Toggle { Checked = Process.GetProcessesByName("masir").Length > 0 };
-        ffm.Changed += on => SetFocusFollowsMouse(on);
-        Body.Add(new Row("Focus follows mouse", "Focus the window under the cursor (masir)", ffm), 0);
+        var ffm = new Chooser { Options = new[] { "Off", "Windows", "masir" }, Width = Theme.Px(150) };
+        ffm.Index = Process.GetProcessesByName("masir").Length > 0 ? 2 : NativeTracking.Get() ? 1 : 0;
+        ffm.Changed += i => SetFocusFollowsMouse(i);
+        Body.Add(new Row("Focus follows mouse", "Windows: built in, also for floating windows. masir: komorebi's, tiled windows only", ffm), 0);
 
         Body.Add(new Heading("Animations", null), 0);
         var anim = Json.Obj(Json.Get(cfg, "animation"));
@@ -938,10 +1116,13 @@ class WindowsPage : Page
         Say((command == "container-padding" ? "Gap between windows " : "Gap at screen edges ") + v + " px");
     }
 
-    void SetFocusFollowsMouse(bool on)
+    void SetFocusFollowsMouse(int mode)
     {
         try
         {
+            bool on = mode == 2;
+            // Windows' own "activate a window by hovering over it" (no raise, short delay so crossing gaps does nothing)
+            NativeTracking.Set(mode == 1, 150);
             if (on && Process.GetProcessesByName("masir").Length == 0)
             {
                 string exe = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"masir\bin\masir.exe");
@@ -958,7 +1139,7 @@ class WindowsPage : Page
                 sc.Arguments = on ? a + " --masir" : a;
                 sc.Save();
             }
-            Say("Focus follows mouse " + (on ? "on" : "off"));
+            Say("Focus follows mouse: " + new[] { "off", "Windows", "masir" }[mode]);
         }
         catch (Exception e) { Fail(e.Message); }
     }
@@ -1865,6 +2046,8 @@ class SystemPage : Page
         {
             string exe = Path.Combine(Path.GetDirectoryName(Sys.Komorebic), "komorebi-bar.exe");
             foreach (var p in Process.GetProcessesByName("komorebi-bar")) { try { p.Kill(); p.WaitForExit(3000); } catch { } p.Dispose(); }
+            // OmarchyHelper starts each bar on the right monitor by itself; starting them here as well races with it
+            if (Process.GetProcessesByName("OmarchyHelper").Length > 0) return;
             Thread.Sleep(500);
             var configs = HelperSettings.BarConfigs();
             var mons = Sys.Monitors();
@@ -1965,7 +2148,7 @@ class MainForm : Shell
         Location = new Point(area.Left + (area.Width - Width) / 2, area.Top + (area.Height - Height) / 2);
         Padding = new Padding(1);
 
-        pages = new List<Page> { new BarPage(), new WindowsPage(), new WorkspacesPage(), new KeybindingsPage(), new AudioPage(false), new NetworkPage(false), new ThemesPage(), new SystemPage() };
+        pages = new List<Page> { new BarPage(), new TrayPage(), new WindowsPage(), new WorkspacesPage(), new KeybindingsPage(), new AudioPage(false), new NetworkPage(false), new ThemesPage(), new SystemPage() };
 
         header = new Ctl { Dock = DockStyle.Top, Height = Theme.Px(54) };
         header.Paint += (s, e) =>
