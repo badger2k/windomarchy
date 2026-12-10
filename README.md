@@ -103,7 +103,7 @@ It also:
 | Win+Enter | terminal |
 | Win+Shift+B / Win+Shift+Enter | Windows' current default browser (Win+Shift+Alt+B private window) |
 | Win+Shift+F / N / M | Explorer / Notepad / Spotify |
-| Win+Q / Win+W | close window |
+| Win+Q / Win+W | close window (Windows' own Win+Q Search shortcut is turned off via `DisabledHotkeys`) |
 | Win+T | toggle floating |
 | Win+F / Win+Ctrl+F | fullscreen / monocle |
 | Win+J | flip split |

@@ -381,6 +381,16 @@ function Install-WeekdayTask([string]$Root) {
     }
 }
 
+function Disable-WindowsWinQ {
+    # Win+Q is Windows' own Search shortcut; Explorer sometimes catches it before whkd (Win+Q = close window).
+    # DisabledHotkeys turns single Win+letter shortcuts off for this user; Explorer reads it when it starts.
+    Write-Step 'Turning off the Windows Win+Q (Search) shortcut'
+    $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
+    $current = [string](Get-ItemProperty $key -Name DisabledHotkeys -ErrorAction SilentlyContinue).DisabledHotkeys
+    if ($current -notmatch 'Q') { Set-ItemProperty $key -Name DisabledHotkeys -Value ($current + 'Q') -Type String }
+    Write-Ok 'takes effect after signing out and back in (or restarting Explorer)'
+}
+
 function Add-NativeHelpers {
     if ('OmarchyNative' -as [type]) { return }
     Add-Type -TypeDefinition @'
@@ -484,6 +494,7 @@ function Invoke-Install {
     Install-Helper $root
     Install-WeekdayTask $root
 
+    Disable-WindowsWinQ
     Add-NativeHelpers
     Install-Themes $root
     if (-not $SkipTaskbar) { Write-Step 'Auto-hiding the Windows taskbar'; [OmarchyNative]::TaskbarAutoHide($true) }
