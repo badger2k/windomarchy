@@ -1,7 +1,7 @@
 <#
     windomarchy: Omarchy-style tiling desktop for Windows 11
     ==============================================================
-    komorebi (tiling WM) + whkd (hotkeys) + komorebi-bar + masir (focus follows mouse)
+    komorebi (tiling WM) + whkd (hotkeys) + komorebi-bar, focus follows mouse (Windows' own, or masir)
     + Flow Launcher, with all Omarchy themes (picker on Win+Ctrl+Shift+Space); default "Mechanoonna".
 
     Run from a clone:      .\install.cmd            (or: powershell -ExecutionPolicy Bypass -File .\install.ps1)
@@ -34,6 +34,10 @@ param(
     [switch]$KeepStartMenuKey,
     # Keep Windows' own window animations (open/close fade, minimize/maximize).
     [switch]$KeepWindowsAnimations,
+    # Focus follows mouse with komorebi's masir (tiled windows only) instead of Windows' own hover-to-activate.
+    [switch]$UseMasir,
+    # No focus follows mouse at all.
+    [switch]$NoFocusFollowsMouse,
     # Configure everything but don't start komorebi & co. at the end.
     [switch]$NoStart
 )
@@ -335,22 +339,22 @@ function Get-HelperArgs {
 }
 
 function Install-Helper([string]$Root) {
-    Write-Step 'Building OmarchyHelper (square corners, windows open at the cursor, workspace strip, Win key, bars, sound and network) and Omarchy Settings'
+    Write-Step 'Building OmarchyHelper (square corners, windows open at the cursor, workspace strip, Win key, bars, sound and network) and Windomarchy Settings'
     $dir = "$env:LOCALAPPDATA\OmarchyHelper"
     New-Item -ItemType Directory -Force -Path $dir | Out-Null
     Copy-Item (Join-Path $Root 'tools\OmarchyHelper.cs'), (Join-Path $Root 'tools\WorkspaceStrip.cs'), (Join-Path $Root 'tools\WinKeyMask.cs'), (Join-Path $Root 'tools\BarManager.cs'),
-              (Join-Path $Root 'tools\StatusWidgets.cs'), (Join-Path $Root 'tools\ScrollingViewport.cs'), (Join-Path $Root 'tools\Json.cs'), (Join-Path $Root 'tools\SystemApis.cs'),
+              (Join-Path $Root 'tools\StatusWidgets.cs'), (Join-Path $Root 'tools\ScrollingViewport.cs'), (Join-Path $Root 'tools\CursorHider.cs'), (Join-Path $Root 'tools\Json.cs'), (Join-Path $Root 'tools\SystemApis.cs'),
               (Join-Path $Root 'tools\OmarchySettings.cs'), (Join-Path $Root 'tools\Open-DefaultBrowser.ps1') $dir -Force
     Unblock-File "$dir\Open-DefaultBrowser.ps1" -ErrorAction SilentlyContinue   # run by whkd on the browser hotkeys
     $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
     if (-not (Test-Path $csc)) { Write-Note '.NET Framework C# compiler not found; skipping.'; return }
     & $csc /nologo /target:winexe /optimize+ /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Core.dll /r:System.Management.dll `
         /out:"$dir\OmarchyHelper.exe" "$dir\OmarchyHelper.cs" "$dir\WorkspaceStrip.cs" "$dir\WinKeyMask.cs" "$dir\BarManager.cs" `
-        "$dir\StatusWidgets.cs" "$dir\ScrollingViewport.cs" "$dir\Json.cs" "$dir\SystemApis.cs" | Out-Host
+        "$dir\StatusWidgets.cs" "$dir\ScrollingViewport.cs" "$dir\CursorHider.cs" "$dir\Json.cs" "$dir\SystemApis.cs" | Out-Host
     if ($LASTEXITCODE -ne 0) { Write-Note 'OmarchyHelper failed to compile; skipping.'; return }
     & $csc /nologo /target:winexe /optimize+ /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Core.dll /r:Microsoft.CSharp.dll `
         /out:"$dir\OmarchySettings.exe" "$dir\OmarchySettings.cs" "$dir\Json.cs" "$dir\SystemApis.cs" | Out-Host
-    if ($LASTEXITCODE -ne 0) { Write-Note 'Omarchy Settings failed to compile.' }
+    if ($LASTEXITCODE -ne 0) { Write-Note 'Windomarchy Settings failed to compile.' }
 
     $startup = [Environment]::GetFolderPath('Startup')
     # migrate from the older single-purpose helper
@@ -415,6 +419,13 @@ public static class OmarchyNative {
     SpiAnim(0x0049 /* SPI_SETANIMATION */, ai.cbSize, ref ai, 3 /* SPIF_UPDATEINIFILE | SPIF_SENDCHANGE */);
     SpiPtr(0x1043 /* SPI_SETCLIENTAREAANIMATION */, 0, IntPtr.Zero /* FALSE */, 3);
   }
+  // Settings > Accessibility > Mouse: "Activate a window by hovering over it": focus only (no raise), 150 ms delay.
+  public static void HoverFocus(bool on) {
+    SpiPtr(0x1001 /* SPI_SETACTIVEWINDOWTRACKING */, 0, (IntPtr)(on ? 1 : 0), 3);
+    if (!on) return;
+    SpiPtr(0x100D /* SPI_SETACTIVEWNDTRKZORDER */, 0, IntPtr.Zero, 3);
+    SpiPtr(0x2003 /* SPI_SETACTIVEWNDTRKTIMEOUT */, 0, (IntPtr)150, 3);
+  }
   public static void TaskbarAutoHide(bool on) {
     var d = new APPBARDATA(); d.cbSize = Marshal.SizeOf(d); d.lParam = (IntPtr)(on ? 1 : 2);
     SHAppBarMessage(10 /* ABM_SETSTATE */, ref d);
@@ -465,12 +476,13 @@ function Install-Themes([string]$Root) {
 
 function Start-Desktop {
     Write-Step 'Enabling autostart'
-    & $script:Komorebic enable-autostart --whkd --bar --masir | Out-Null
-    Write-Ok 'komorebi + whkd + bar + masir start at login'
+    $extra = @(); if ($UseMasir -and -not $NoFocusFollowsMouse) { $extra = @('--masir') }
+    & $script:Komorebic enable-autostart --whkd --bar @extra | Out-Null
+    Write-Ok ('komorebi + whkd + bar' + $(if ($extra) { ' + masir' } else { '' }) + ' start at login')
 
     if ($NoStart) { return }
     Write-Step 'Starting the desktop'
-    & $script:Komorebic start --whkd --bar --masir | Out-Null
+    & $script:Komorebic start --whkd --bar @extra | Out-Null
     Start-Process "$env:LOCALAPPDATA\FlowLauncher\Flow.Launcher.exe"
     $helper = "$env:LOCALAPPDATA\OmarchyHelper\OmarchyHelper.exe"
     if (Test-Path $helper) {
@@ -505,6 +517,8 @@ function Invoke-Install {
     Add-NativeHelpers
     Install-Themes $root
     if (-not $SkipTaskbar) { Write-Step 'Auto-hiding the Windows taskbar'; [OmarchyNative]::TaskbarAutoHide($true) }
+    if ($UseMasir -or $NoFocusFollowsMouse) { [OmarchyNative]::HoverFocus($false) }
+    else { Write-Step 'Focus follows mouse: Windows hover-to-activate (focus only, no raise)'; [OmarchyNative]::HoverFocus($true) }
     if (-not $KeepWindowsAnimations) { Write-Step 'Turning off Windows window animations'; [OmarchyNative]::DisableWindowsAnimations() }
 
     Start-Desktop

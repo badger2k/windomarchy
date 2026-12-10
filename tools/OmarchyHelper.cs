@@ -11,9 +11,10 @@
 //  6. Keeps komorebi-bar running: tray bar on the Windows main display, restarts after crashes (see BarManager.cs).
 //  7. CPU, network and sound widgets on the bar (see StatusWidgets.cs); settings come from OmarchySettings.
 //  8. Scrolling layout: windows scrolled out of view stay off the neighbouring monitor (see ScrollingViewport.cs).
+//  9. Optionally hides the mouse pointer while the mouse is idle (see CursorHider.cs; off by default).
 //
 // Flags: --no-square-corners   --no-spawn-at-cursor   --no-workspaces   --keep-start-menu-key   --no-auto-manage   --no-bar-manager   --no-status   --no-scroll-clip   --log
-// Build: csc /target:winexe /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Core.dll /r:System.Management.dll OmarchyHelper.cs WorkspaceStrip.cs WinKeyMask.cs BarManager.cs StatusWidgets.cs ScrollingViewport.cs Json.cs SystemApis.cs
+// Build: csc /target:winexe /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Core.dll /r:System.Management.dll OmarchyHelper.cs WorkspaceStrip.cs WinKeyMask.cs BarManager.cs StatusWidgets.cs ScrollingViewport.cs CursorHider.cs Json.cs SystemApis.cs
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -436,6 +437,7 @@ static class OmarchyHelper
             if (barManager && komorebic != null) BarManager.Start(komorebic, Log);
             if (statusWidgets && komorebic != null) StatusWidgets.Start(Log);
             if (scrollClip && komorebic != null) ScrollingViewport.Start(Log);
+            CursorHider.Start(Log);                                   // does nothing until turned on in the settings
             StartWeekday();
             if (maskWinKey && !WinKeyMask.Start()) Log("win key mask: hook failed");
             System.Windows.Forms.Application.Run();

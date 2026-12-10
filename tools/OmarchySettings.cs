@@ -36,7 +36,7 @@ static class Program
     [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int pid);
     [StructLayout(LayoutKind.Sequential)] public struct COPYDATASTRUCT { public IntPtr dwData; public int cbData; public IntPtr lpData; }
     public const int WM_COPYDATA = 0x4A;
-    public const string MainTitle = "Omarchy Settings", PanelTitle = "Omarchy Panel";
+    public const string MainTitle = "Windomarchy Settings", PanelTitle = "Windomarchy Panel";
 
     [STAThread]
     static void Main(string[] args)
@@ -1094,6 +1094,14 @@ class WindowsPage : Page
         ffm.Changed += i => SetFocusFollowsMouse(i);
         Body.Add(new Row("Focus follows mouse", "Windows: built in, also for floating windows. masir: komorebi's, tiled windows only", ffm), 0);
 
+        var helper = HelperSettings.Load();
+        var hide = new Toggle { Checked = HelperSettings.Flag(helper, "hide_cursor", false) };
+        var after = new Slider { Min = 1, Max = 30, Value = Math.Max(1, Math.Min(30, Json.Int(Json.Get(helper, "hide_cursor_seconds"), 3))), Suffix = " s" };
+        hide.Changed += on => { SetHelper("hide_cursor", on); Say("Hide idle cursor " + (on ? "on" : "off")); };
+        after.Committed += v => { SetHelper("hide_cursor_seconds", v); Say("Cursor hides after " + v + " s"); };
+        Body.Add(new Row("Hide the cursor when idle", "The pointer disappears while the mouse is not moved and comes back on the next move", hide), 0);
+        Body.Add(new Row("Hide after", null, after), 0);
+
         Body.Add(new Heading("Animations", null), 0);
         var anim = Json.Obj(Json.Get(cfg, "animation"));
         var an = new Toggle { Checked = anim != null && Json.Bool(Json.Get(anim, "enabled"), false) };
@@ -1114,6 +1122,11 @@ class WindowsPage : Page
     {
         Set(key, v);       // komorebi reloads komorebi.json by itself and applies the new default to every workspace
         Say((command == "container-padding" ? "Gap between windows " : "Gap at screen edges ") + v + " px");
+    }
+
+    static void SetHelper(string key, object value)
+    {
+        try { var s = HelperSettings.Load(); s[key] = value; HelperSettings.Save(s); } catch (Exception e) { Fail(e.Message); }
     }
 
     void SetFocusFollowsMouse(int mode)
@@ -1461,8 +1474,8 @@ static class Keybinds
         var added = bindings.Where(b => b.Line < 0).ToList();
         if (added.Count > 0)
         {
-            const string header = "# --- Added in Omarchy Settings ----------------------------------";
-            if (!output.Contains(header)) { output.Add(""); output.Add(header); }
+            const string header = "# --- Added in Windomarchy Settings ------------------------------";
+            if (!output.Any(l => l.StartsWith("# --- Added in ") && l.Contains("Settings"))) { output.Add(""); output.Add(header); }
             output.AddRange(added.Select(Format));
         }
         File.WriteAllText(Sys.Whkdrc, string.Join("\r\n", output) + "\r\n", new UTF8Encoding(false));
@@ -2154,8 +2167,8 @@ class MainForm : Shell
         header.Paint += (s, e) =>
         {
             var g = e.Graphics;
-            using (var f = Theme.Bold(16)) Theme.Text(g, "omarchy", f, new Rectangle(Theme.Px(22), 0, Theme.Px(200), header.Height), Theme.Accent, TextFormatFlags.VerticalCenter);
-            using (var f = Theme.Font(14)) Theme.Text(g, "settings", f, new Rectangle(Theme.Px(110), 0, Theme.Px(200), header.Height), Theme.Sub, TextFormatFlags.VerticalCenter);
+            using (var f = Theme.Bold(16)) Theme.Text(g, "windomarchy", f, new Rectangle(Theme.Px(22), 0, Theme.Px(200), header.Height), Theme.Accent, TextFormatFlags.VerticalCenter);
+            using (var f = Theme.Font(14)) Theme.Text(g, "settings", f, new Rectangle(Theme.Px(152), 0, Theme.Px(200), header.Height), Theme.Sub, TextFormatFlags.VerticalCenter);
             using (var f = Theme.Font(12)) Theme.Text(g, "Esc close   Ctrl+Tab next page", f, new Rectangle(header.Width - Theme.Px(320), 0, Theme.Px(260), header.Height), Theme.Muted, TextFormatFlags.VerticalCenter | TextFormatFlags.Right);
             using (var f = Theme.Font(16)) Theme.Text(g, "x", f, new Rectangle(header.Width - Theme.Px(44), 0, Theme.Px(30), header.Height), Theme.Sub, TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter);
             using (var p = new Pen(Theme.Panel)) g.DrawLine(p, 0, header.Height - 1, header.Width, header.Height - 1);

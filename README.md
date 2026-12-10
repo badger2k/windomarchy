@@ -40,6 +40,8 @@ Options (pass to `install.cmd` or `install.ps1`):
 | `-SkipWorkspaceStrip` | use komorebi-bar's own workspace widget instead of the strip |
 | `-KeepStartMenuKey` | let the Windows key on its own open Start again |
 | `-KeepWindowsAnimations` | keep Windows' own window animations (komorebi's stay off) |
+| `-UseMasir` | focus follows mouse with masir (tiled windows only) instead of Windows' own hover-to-activate |
+| `-NoFocusFollowsMouse` | no focus follows mouse |
 | `-NoStart` | configure everything but don't start it yet |
 
 Re-running is safe: existing configs are backed up to `~\.omarchy-komorebi-backup\<timestamp>\` first.
@@ -50,7 +52,7 @@ Re-running is safe: existing configs are backed up to `~\.omarchy-komorebi-backu
 |---|---|
 | komorebi 0.1.41 | tiling window manager + status bar |
 | whkd 0.2.10 | hotkey daemon (Omarchy keybindings) |
-| masir 0.1.2 | focus follows mouse |
+| masir 0.1.2 | komorebi's focus follows mouse (only with `-UseMasir`; the default is Windows' own hover-to-activate) |
 | Flow Launcher 2.1.4 | app launcher (Win+Space) |
 | PowerShell 7 | shell used by whkd |
 | Windows Terminal | terminal (if missing) |
@@ -104,14 +106,14 @@ It also:
 
 ## Settings
 
-**Win+Alt+Space** opens Omarchy Settings (`tools/OmarchySettings.cs`), a keyboard-friendly menu in the theme colours,
+**Win+Alt+Space** opens Windomarchy Settings (`tools/OmarchySettings.cs`), a keyboard-friendly menu in the theme colours,
 modelled on Omarchy's menu and its Super+Ctrl panels:
 
 | Page | What you can change |
 |---|---|
 | Bar | which widgets show, and where (left / center / right, order); bar height, font size, spacing |
 | Tray | which app icons the system tray on the bar shows (hidden ones sit behind the tray's arrow) |
-| Windows | gaps between windows and at the screen edge, window border, mouse follows focus, animations, focus follows mouse: Windows' own (hover to activate, also floating windows) or masir (komorebi's, tiled windows only) |
+| Windows | gaps between windows and at the screen edge, window border, mouse follows focus, animations, focus follows mouse: Windows' own (default; hover to activate, also floating windows) or masir (komorebi's, tiled windows only), hide the cursor when the mouse is idle (off by default) |
 | Workspaces | tiling layout per monitor and workspace; tiling on / off per workspace (saved in `komorebi.json`, so it is remembered) |
 | Keybindings | every whkd shortcut: search, change, add (pick an action or a program, or type a command), remove, restore the original |
 | Sound | output / input volume and mute, default output and input device |
@@ -145,7 +147,7 @@ apps (Windows Settings > Privacy & security > Location).
 | Ctrl+Alt+Tab | next monitor |
 | Win+Ctrl+Shift+Space | theme picker |
 | Win+Ctrl+Space | next wallpaper of the current theme |
-| Win+Alt+Space | Omarchy Settings |
+| Win+Alt+Space | Windomarchy Settings |
 | Win+Ctrl+A / Win+Ctrl+W | sound / network panel |
 | Win+K | keybindings (Windows' own Win+K Cast shortcut is turned off) |
 | Win+Ctrl+Shift+R / P | reload komorebi / pause tiling |
@@ -201,6 +203,7 @@ tools/WinKeyMask.cs              helper: Windows key alone doesn't open Start
 tools/BarManager.cs              helper: bars on the right monitors, restarted after crashes, no taskbar button
 tools/StatusWidgets.cs           helper: CPU, sound and network widgets on the bar
 tools/ScrollingViewport.cs       helper: keeps windows of the Scrolling layout on their own monitor
+tools/CursorHider.cs             helper: hides the mouse pointer while the mouse is idle (Settings > Windows)
 tools/OmarchySettings.cs         settings menu and the sound / network panels (Win+Alt+Space)
 tools/SystemApis.cs              volume, audio devices, Wi-Fi and network status (shared)
 tools/Json.cs                    JSON reading / writing that keeps the config files tidy (shared)
