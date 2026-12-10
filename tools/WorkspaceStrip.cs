@@ -101,6 +101,7 @@ static class WorkspaceStrip
 
     // Latest komorebi state, also used by OmarchyHelper's cursor-focus logic (runs even without the strip).
     public static volatile List<MonitorState> Latest;
+    public static volatile HashSet<long> ManagedHwnds;     // every window komorebi currently manages
     public static event Action StateChanged;
     static bool showStrip = true;
 
@@ -176,12 +177,31 @@ static class WorkspaceStrip
         return list == null ? 0 : list.Count;
     }
 
+    static void CollectHwnds(object o, HashSet<long> into)
+    {
+        var d = o as IDictionary<string, object>;
+        if (d != null)
+        {
+            object h;
+            if (d.TryGetValue("hwnd", out h) && h != null) { try { into.Add(Convert.ToInt64(h)); } catch { } }
+            foreach (var v in d.Values) CollectHwnds(v, into);
+            return;
+        }
+        var a = o as object[];
+        if (a != null) foreach (var v in a) CollectHwnds(v, into);
+        var l = o as System.Collections.ArrayList;
+        if (l != null) foreach (var v in l) CollectHwnds(v, into);
+    }
+
     static List<MonitorState> ParseState(object state)
     {
         var result = new List<MonitorState>();
         var monitors = Get(Get(state, "monitors"), "elements") as object[];
         if (monitors == null) return result;
         int focusedMonitor = Int(Get(Get(state, "monitors"), "focused"));
+        var hwnds = new HashSet<long>();
+        CollectHwnds(monitors, hwnds);
+        ManagedHwnds = hwnds;
         for (int i = 0; i < monitors.Length; i++)
         {
             var m = monitors[i];

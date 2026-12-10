@@ -7,7 +7,9 @@
 //  3. Workspace strip on the bar (see WorkspaceStrip.cs).
 //  4. The Windows key alone no longer opens Start (see WinKeyMask.cs).
 //
-// Flags: --no-square-corners   --no-spawn-at-cursor   --no-workspaces   --keep-start-menu-key   --log
+//  5. Tiles app windows komorebi missed because they got their title bar late.
+//
+// Flags: --no-square-corners   --no-spawn-at-cursor   --no-workspaces   --keep-start-menu-key   --no-auto-manage   --log
 // Build: csc /target:winexe /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Core.dll OmarchyHelper.cs WorkspaceStrip.cs WinKeyMask.cs
 using System;
 using System.Collections.Generic;
@@ -40,6 +42,7 @@ static class OmarchyHelper
     delegate bool EnumProc(IntPtr hwnd, IntPtr lParam);
 
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int val, int size);
+    [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int attr, out int val, int size);
     [DllImport("user32.dll")] static extern IntPtr SetWinEventHook(uint min, uint max, IntPtr mod, WinEventProc proc, uint pid, uint tid, uint flags);
     [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc proc, IntPtr lParam);
     [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint flags);
@@ -68,7 +71,7 @@ static class OmarchyHelper
     [DllImport("user32.dll")] static extern IntPtr DispatchMessage(ref MSG msg);
 
     // ---------------------------------------------------------------- state
-    static bool squareCorners = true, spawnAtCursor = true, workspaces = true, maskWinKey = true;
+    static bool squareCorners = true, spawnAtCursor = true, workspaces = true, maskWinKey = true, autoManage = true;
     static string logPath;                                // --log: write decisions to %TEMP%\OmarchyHelper.log
     static void Log(string s) { if (logPath != null) try { System.IO.File.AppendAllText(logPath, DateTime.Now.ToString("HH:mm:ss.fff ") + s + Environment.NewLine); } catch { } }
     static readonly HashSet<IntPtr> seen = new HashSet<IntPtr>();
@@ -188,6 +191,47 @@ static class OmarchyHelper
             try { var c = Path.Combine(dir.Trim(), "komorebic.exe"); if (File.Exists(c)) return c; } catch { }
         }
         return null;
+    }
+
+    // ------------------------------------------------------------------ tile windows komorebi missed
+    // komorebi decides once, when a window appears, whether to tile it. Apps that show their window first
+    // and only then give it a normal title bar (Grayjay and other CEF/Electron apps) are skipped for good.
+    // If an app window stays in front for a second without komorebi managing it, ask komorebi to look again
+    // ("komorebic manage" re-runs komorebi's own checks, so its ignore and float rules still apply).
+    // Each window is tried once, and never if komorebi managed it before (so "unmanage" sticks).
+    static readonly HashSet<long> everManaged = new HashSet<long>(), manageTried = new HashSet<long>();
+    static IntPtr manageCandidate;
+    static int manageCandidateSince;
+
+    static void StartAutoManage()
+    {
+        WorkspaceStrip.StateChanged += delegate { var m = WorkspaceStrip.ManagedHwnds; if (m != null) everManaged.UnionWith(m); };
+        var t = new System.Windows.Forms.Timer { Interval = 250 };
+        t.Tick += delegate { CheckUnmanagedForeground(); };
+        t.Start();
+    }
+
+    static void CheckUnmanagedForeground()
+    {
+        var managed = WorkspaceStrip.ManagedHwnds;
+        if (managed == null) return;
+        IntPtr fg = GetForegroundWindow();
+        long id = fg.ToInt64();
+        if (fg == IntPtr.Zero || managed.Contains(id) || everManaged.Contains(id) || manageTried.Contains(id)
+            || !IsWindowVisible(fg) || IsCloaked(fg) || !IsAppWindowShape(fg))
+        { manageCandidate = IntPtr.Zero; return; }
+        if (fg != manageCandidate) { manageCandidate = fg; manageCandidateSince = Environment.TickCount; return; }
+        if (unchecked(Environment.TickCount - manageCandidateSince) < 1000) return;
+        manageTried.Add(id);
+        manageCandidate = IntPtr.Zero;
+        Log(string.Format("not tiled by komorebi, asking it to manage {0} class={1} proc={2}", fg, ClassName(fg), ProcessName(fg)));
+        ThreadPool.QueueUserWorkItem(delegate { if (GetForegroundWindow() == fg) RunKomorebic("manage"); });
+    }
+
+    static bool IsCloaked(IntPtr h)
+    {
+        int cloaked;
+        return DwmGetWindowAttribute(h, 14, out cloaked, 4) == 0 && cloaked != 0;   // DWMWA_CLOAKED
     }
 
     // ---------------------------------------------------------------- focus the cursor's empty workspace
@@ -363,6 +407,7 @@ static class OmarchyHelper
         {
             if (a == "--no-square-corners") squareCorners = false;
             if (a == "--no-spawn-at-cursor") spawnAtCursor = false;
+            if (a == "--no-auto-manage") autoManage = false;
             if (a == "--no-workspaces") workspaces = false;
             if (a == "--keep-start-menu-key") maskWinKey = false;
             if (a == "--log") logPath = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "OmarchyHelper.log");
@@ -379,8 +424,9 @@ static class OmarchyHelper
                             WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
             // WinForms message loop: pumps the WinEvent hooks and the workspace strip windows
             System.Threading.SynchronizationContext.SetSynchronizationContext(new System.Windows.Forms.WindowsFormsSynchronizationContext());
-            if ((workspaces || spawnAtCursor) && komorebic != null) WorkspaceStrip.Start(RunKomorebic, Log, workspaces);   // komorebi state feed
+            if ((workspaces || spawnAtCursor || autoManage) && komorebic != null) WorkspaceStrip.Start(RunKomorebic, Log, workspaces);   // komorebi state feed
             if (spawnAtCursor && komorebic != null) StartCursorFocus();
+            if (autoManage && komorebic != null) StartAutoManage();
             StartWeekday();
             if (maskWinKey && !WinKeyMask.Start()) Log("win key mask: hook failed");
             System.Windows.Forms.Application.Run();
