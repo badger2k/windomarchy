@@ -75,6 +75,11 @@ It also:
     (komorebi-bar's own widget can't do this, so the bar's left side is left empty for the strip)
   - stops the **Windows key on its own** from opening Start (Win+... shortcuts work as before; Start still opens with
     Ctrl+Esc or the Start button): a lone Win-up is replayed after an unassigned "mask" key, the AutoHotkey trick
+  - **tiles windows komorebi missed**: komorebi decides only once, when a window appears, whether to tile it, so
+    apps that show their window first and add the title bar a moment later (Grayjay and other CEF/Electron apps)
+    stayed floating. If such an app window is in front for a second without being tiled, the helper asks komorebi
+    to manage it (`komorebic manage`, so komorebi's own ignore and float rules still apply). Each window is tried
+    once, and a window you untile with `komorebic unmanage` stays untiled. Turn off with `--no-auto-manage`
 - opens Flow Launcher on the monitor under the cursor
 - turns off komorebi's "mouse follows focus", so the cursor never jumps between monitors
 - writes the **German weekday** into the bar each day (komorebi-bar only knows English day names): OmarchyHelper
