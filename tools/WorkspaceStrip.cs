@@ -96,21 +96,29 @@ static class WorkspaceStrip
         public int Focused;
         public List<string> Names = new List<string>();
         public List<bool> Occupied = new List<bool>();
+        public bool IsFocusedMonitor;
     }
+
+    // Latest komorebi state, also used by OmarchyHelper's cursor-focus logic (runs even without the strip).
+    public static volatile List<MonitorState> Latest;
+    public static event Action StateChanged;
+    static bool showStrip = true;
 
     static SynchronizationContext ui;
     static readonly Dictionary<int, StripForm> strips = new Dictionary<int, StripForm>();
     static Action<string> log = delegate { };
     static Func<string, string> komorebic;
 
-    public static void Start(Func<string, string> runKomorebic, Action<string> logger)
+    public static void Start(Func<string, string> runKomorebic, Action<string> logger, bool show)
     {
+        showStrip = show;
         komorebic = runKomorebic;
         if (logger != null) log = logger;
         ui = SynchronizationContext.Current;
         WatchColours();
         var t = new Thread(PipeLoop) { IsBackground = true, Name = "komorebi-pipe" };
         t.Start();
+        if (!show) return;
         var timer = new System.Windows.Forms.Timer { Interval = 250 };    // keep each strip just above its bar
         timer.Tick += delegate { foreach (var s in strips.Values) s.Track(); };
         timer.Start();
@@ -173,6 +181,7 @@ static class WorkspaceStrip
         var result = new List<MonitorState>();
         var monitors = Get(Get(state, "monitors"), "elements") as object[];
         if (monitors == null) return result;
+        int focusedMonitor = Int(Get(Get(state, "monitors"), "focused"));
         for (int i = 0; i < monitors.Length; i++)
         {
             var m = monitors[i];
@@ -181,7 +190,8 @@ static class WorkspaceStrip
             {
                 Index = i,
                 Rect = new Rectangle(Int(Get(size, "left")), Int(Get(size, "top")), Int(Get(size, "right")), Int(Get(size, "bottom"))),
-                Focused = Int(Get(Get(m, "workspaces"), "focused"))
+                Focused = Int(Get(Get(m, "workspaces"), "focused")),
+                IsFocusedMonitor = i == focusedMonitor
             };
             var workspaces = Get(Get(m, "workspaces"), "elements") as object[] ?? new object[0];
             for (int w = 0; w < workspaces.Length; w++)
@@ -200,8 +210,12 @@ static class WorkspaceStrip
 
     static void Publish(List<MonitorState> monitors)
     {
+        Latest = monitors;
         ui.Post(delegate
         {
+            var changed = StateChanged;
+            if (changed != null) changed();
+            if (!showStrip) return;
             var seen = new HashSet<int>();
             foreach (var m in monitors)
             {
