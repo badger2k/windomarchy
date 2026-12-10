@@ -66,7 +66,10 @@ It also:
   - turns off Windows 11's rounded window corners (DWM corner-preference API; no system files are patched)
   - opens new windows on the monitor under the mouse cursor, like Hyprland: new app windows are moved to the
     cursor's monitor while they are still hidden, so komorebi tiles them there directly (no flicker, the cursor
-    never jumps); if a window only gets positioned as it appears, komorebi is told to move it
+    never jumps); if a window only gets positioned as it appears, komorebi is told to move it. Browsers such as
+    Chrome, Brave and Firefox appear by "uncloaking", which komorebi files on its *focused* monitor, so the helper
+    also points komorebi's focus at the cursor's monitor the moment a new window is created, and whenever the
+    mouse is over an empty workspace
   - draws the **workspace strip** on each bar: 1–5 always visible, 6–10 only while focused or holding
     windows; focused = filled accent box, with windows = subtle box, empty = dim number; click to switch
     (komorebi-bar's own widget can't do this, so the bar's left side is left empty for the strip)
