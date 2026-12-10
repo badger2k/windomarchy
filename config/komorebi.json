@@ -71,5 +71,31 @@
       "matching_strategy": "Regex"
     }
   ],
-  "monitors": []
+  "monitors": [],
+  "manage_rules": [
+    [
+      {
+        "kind": "Exe",
+        "id": "justcefnative.exe",
+        "matching_strategy": "Equals"
+      },
+      {
+        "kind": "Title",
+        "id": "Grayjay",
+        "matching_strategy": "Equals"
+      }
+    ],
+    [
+      {
+        "kind": "Exe",
+        "id": "justcefnative.exe",
+        "matching_strategy": "Equals"
+      },
+      {
+        "kind": "Title",
+        "id": "Grayjay (Sub)",
+        "matching_strategy": "Equals"
+      }
+    ]
+  ]
 }
