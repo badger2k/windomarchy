@@ -190,6 +190,58 @@ static class OmarchyHelper
         return null;
     }
 
+    // ---------------------------------------------------------------- focus the cursor's empty workspace
+    // komorebi puts windows that appear by uncloaking (Chrome, Brave, Edge, ...) on its *focused* monitor,
+    // not on the monitor they are on. An empty workspace has no window to take focus, so when the mouse
+    // is over one, komorebi's focus stays on the other monitor and new windows open there. Keep komorebi's
+    // focus on the cursor's monitor whenever the workspace under the cursor is empty. Only reacts when the
+    // cursor changes monitor or that workspace changes, so switching monitors by keyboard still works.
+    static string cursorFocusKey = "";
+    static int cursorFocusIssued, cursorFocusIdx = -1;
+
+    // komorebi's focused monitor := the monitor under the cursor (no-op if it already is)
+    static void FocusCursorMonitor(string why)
+    {
+        var monitors = WorkspaceStrip.Latest;
+        if (monitors == null) return;
+        POINT p; if (!GetCursorPos(out p)) return;
+        foreach (var m in monitors)
+        {
+            if (!m.Rect.Contains(p.X, p.Y)) continue;
+            if (m.IsFocusedMonitor) return;
+            if (m.Index == cursorFocusIdx && unchecked(Environment.TickCount - cursorFocusIssued) < 500) return;   // already asked
+            cursorFocusIdx = m.Index; cursorFocusIssued = Environment.TickCount;
+            int idx = m.Index;
+            ThreadPool.QueueUserWorkItem(delegate { RunKomorebic("focus-monitor " + idx); });
+            Log(why + ": komorebi focus-monitor " + idx);
+            return;
+        }
+    }
+
+    static void StartCursorFocus()
+    {
+        var t = new System.Windows.Forms.Timer { Interval = 50 };
+        t.Tick += delegate { EvaluateCursorFocus(); };
+        t.Start();
+        WorkspaceStrip.StateChanged += EvaluateCursorFocus;
+    }
+
+    static void EvaluateCursorFocus()
+    {
+        var monitors = WorkspaceStrip.Latest;
+        if (monitors == null) return;
+        POINT p; if (!GetCursorPos(out p)) return;
+        WorkspaceStrip.MonitorState m = null;
+        foreach (var x in monitors) if (x.Rect.Contains(p.X, p.Y)) { m = x; break; }
+        if (m == null || m.Focused >= m.Occupied.Count) return;
+        bool empty = !m.Occupied[m.Focused];
+        string key = m.Index + ":" + m.Focused + ":" + empty;
+        if (key == cursorFocusKey) return;
+        cursorFocusKey = key;
+        if (!empty) return;
+        FocusCursorMonitor("cursor on empty workspace " + (m.Focused + 1) + " of monitor " + m.Index);
+    }
+
     // ------------------------------------------------------------------ German weekday on the bar
     // komorebi-bar formats dates with chrono, which only knows English day names, so the bar's Date
     // format holds the German weekday as literal text ("Donnerstag, %d.%m.%Y ..."). Rewrite it
@@ -268,7 +320,16 @@ static class OmarchyHelper
     {
         if (hwnd == IntPtr.Zero || idObject != OBJID_WINDOW || idChild != 0) return;
         if (ev == EVENT_OBJECT_DESTROY) { seen.Remove(hwnd); return; }
-        if (ev == EVENT_OBJECT_CREATE && GetAncestor(hwnd, GA_ROOT) == hwnd) { ProcessName(hwnd); }   // warm the cache early
+        if (ev == EVENT_OBJECT_CREATE && GetAncestor(hwnd, GA_ROOT) == hwnd)
+        {
+            ProcessName(hwnd);                                                       // warm the cache early
+            // A new app window is coming: komorebi files windows that appear by uncloaking (Chromium,
+            // Firefox) on its *focused* monitor, so focus the cursor's monitor now, ~60-110 ms before
+            // the window becomes visible.
+            RECT cr;
+            if (spawnAtCursor && GetWindowRect(hwnd, out cr) && cr.Right - cr.Left >= 200 && cr.Bottom - cr.Top >= 150 && IsAppWindowShape(hwnd))
+                FocusCursorMonitor("new window " + ProcessName(hwnd));
+        }
 
         // Before it is shown: apps create/position windows while hidden. Moving the window
         // now means it is already on the cursor's monitor when it appears, so komorebi tiles
@@ -278,7 +339,9 @@ static class OmarchyHelper
             if (!spawnAtCursor || IsWindowVisible(hwnd) || GetAncestor(hwnd, GA_ROOT) != hwnd) return;
             RECT r;                                                                   // skip invisible helper/message windows
             if (!GetWindowRect(hwnd, out r) || r.Right - r.Left < 200 || r.Bottom - r.Top < 150) return;
-            if (IsAppWindowShape(hwnd) && MoveToCursorMonitor(hwnd, false))
+            if (!IsAppWindowShape(hwnd)) return;
+            FocusCursorMonitor("new window " + ProcessName(hwnd));
+            if (MoveToCursorMonitor(hwnd, false))
                 Log(string.Format("pre-show move {0} class={1} proc={2}", hwnd, ClassName(hwnd), ProcessName(hwnd)));
             return;
         }
@@ -316,7 +379,8 @@ static class OmarchyHelper
                             WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
             // WinForms message loop: pumps the WinEvent hooks and the workspace strip windows
             System.Threading.SynchronizationContext.SetSynchronizationContext(new System.Windows.Forms.WindowsFormsSynchronizationContext());
-            if (workspaces && komorebic != null) WorkspaceStrip.Start(RunKomorebic, Log);
+            if ((workspaces || spawnAtCursor) && komorebic != null) WorkspaceStrip.Start(RunKomorebic, Log, workspaces);   // komorebi state feed
+            if (spawnAtCursor && komorebic != null) StartCursorFocus();
             StartWeekday();
             if (maskWinKey && !WinKeyMask.Start()) Log("win key mask: hook failed");
             System.Windows.Forms.Application.Run();
