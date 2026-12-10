@@ -43,6 +43,10 @@ static class BarManager
     static readonly Dictionary<string, int> missingTicks = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
     static readonly Dictionary<string, List<int>> starts = new Dictionary<string, List<int>>(StringComparer.OrdinalIgnoreCase);
     static string lastLayout = "";
+    static readonly HashSet<string> restartRequests = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+    // komorebi-bar hot-reloads its widgets but keeps its padding until it restarts
+    public static void RequestRestart(string cfg) { lock (restartRequests) restartRequests.Add(Normalize(cfg)); }
     static ITaskbarList taskbar;
 
     public static void Start(string komorebicPath, Action<string> logger)
@@ -97,6 +101,11 @@ static class BarManager
         for (int i = 0; i < order.Count && i < monitorOrder.Count; i++) want[order[i]] = monitorOrder[i];
 
         var changed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        lock (restartRequests)
+        {
+            foreach (var cfg in configs) if (restartRequests.Contains(Normalize(cfg))) { changed.Add(cfg); log("bars: restarting " + Path.GetFileName(cfg) + " (padding changed)"); }
+            restartRequests.Clear();
+        }
         foreach (var kv in want)
             if (SetMonitorIndex(kv.Key, kv.Value)) { changed.Add(kv.Key); log("bars: " + Path.GetFileName(kv.Key) + " -> monitor " + kv.Value); }
 

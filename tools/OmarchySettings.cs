@@ -727,7 +727,7 @@ class BarPage : Page
         new[] { "Systray", "System tray", "right" },
         new[] { "Network", "Network traffic (komorebi-bar)", "right" },
         new[] { "Memory", "Memory usage", "right" },
-        new[] { "Cpu", "CPU usage", "right" },
+        new[] { "Cpu", "CPU usage (komorebi-bar icon)", "right" },
         new[] { "Storage", "Disk usage", "right" },
         new[] { "Battery", "Battery", "right" },
         new[] { "Keyboard", "Keyboard layout", "right" },
@@ -777,6 +777,7 @@ class BarPage : Page
         Body.Clear();
         Body.Add(new Heading("Omarchy widgets", "Drawn by OmarchyHelper on top of the bar"), 0);
         AddHelperToggle("Workspaces", "1-5 always, 6-10 when used; click to switch", "bar_workspaces");
+        AddHelperToggle("CPU", "Gauge with the CPU load; click for Task Manager. Replaces komorebi-bar's CPU widget", "bar_cpu");
         AddHelperToggle("Network", "Wi-Fi / Ethernet icon; click for the network panel", "bar_network");
         AddHelperToggle("Sound", "Volume; click for the sound panel, scroll to change, right-click to mute", "bar_volume");
 
@@ -788,8 +789,8 @@ class BarPage : Page
         height = new Slider { Min = 20, Max = 48, Value = Json.Int(Json.Get(bar, "height"), 30), Suffix = " px" };
         font = new Slider { Min = 18, Max = 40, Value = (int)Math.Round(Json.Num(Json.Get(bar, "font_size"), 12.5) * 2) };
         font.Format = v => (v / 2.0).ToString(System.Globalization.CultureInfo.InvariantCulture) + " px";
-        startLook = new[] { height.Value, font.Value, spacing.Value };
         spacing = new Slider { Min = 4, Max = 32, Value = Json.Int(Json.Get(bar, "widget_spacing"), 14), Suffix = " px" };
+        startLook = new[] { height.Value, font.Value, spacing.Value };
         foreach (var s in new[] { height, font, spacing }) s.Committed += delegate { Queue(); };
         Body.Add(new Row("Bar height", "Windows keep this much room at the top", height), 0);
         Body.Add(new Row("Font size", null, font), 0);
