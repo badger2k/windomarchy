@@ -103,7 +103,16 @@ static class WorkspaceStrip
     public static volatile List<MonitorState> Latest;
     public static volatile HashSet<long> ManagedHwnds;     // every window komorebi currently manages
     public static event Action StateChanged;
-    static bool showStrip = true;
+    static bool showStrip = true, enabled;
+
+    // Show or hide the strip at runtime (OmarchySettings, Bar page); no effect when started with --no-workspaces.
+    public static void SetVisible(bool visible)
+    {
+        if (!enabled || visible == showStrip) return;
+        showStrip = visible;
+        if (!visible) { foreach (var s in strips.Values) s.Close(); strips.Clear(); }
+        else if (Latest != null) Publish(Latest);
+    }
 
     static SynchronizationContext ui;
     static readonly Dictionary<int, StripForm> strips = new Dictionary<int, StripForm>();
@@ -120,6 +129,7 @@ static class WorkspaceStrip
         var t = new Thread(PipeLoop) { IsBackground = true, Name = "komorebi-pipe" };
         t.Start();
         if (!show) return;
+        enabled = true;
         var timer = new System.Windows.Forms.Timer { Interval = 250 };    // keep each strip just above its bar
         timer.Tick += delegate { foreach (var s in strips.Values) s.Track(); };
         timer.Start();

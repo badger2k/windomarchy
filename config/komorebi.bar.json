@@ -73,7 +73,7 @@
     },
     {
       "Network": {
-        "enable": true,
+        "enable": false,
         "show_activity": false,
         "show_total_activity": false,
         "label_prefix": "Icon"

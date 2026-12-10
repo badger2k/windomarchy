@@ -190,7 +190,7 @@ function Stop-Desktop {
     Write-Step 'Stopping running instances (if any)'
     $ErrorActionPreference = 'Continue'
     if (Get-Process komorebi -ErrorAction SilentlyContinue) { & $script:Komorebic stop --whkd --bar --masir 2>$null | Out-Null }
-    Get-Process komorebi-bar, whkd, masir, Flow.Launcher, OmarchyHelper, OmarchyThemes, SquareCorners -ErrorAction SilentlyContinue | Stop-Process -Force
+    Get-Process komorebi-bar, whkd, masir, Flow.Launcher, OmarchyHelper, OmarchySettings, OmarchyThemes, SquareCorners -ErrorAction SilentlyContinue | Stop-Process -Force
     Start-Sleep -Seconds 2
 }
 
@@ -335,17 +335,22 @@ function Get-HelperArgs {
 }
 
 function Install-Helper([string]$Root) {
-    Write-Step 'Building OmarchyHelper (square corners, windows open at the cursor, workspace strip, Win key, bars, weekday)'
+    Write-Step 'Building OmarchyHelper (square corners, windows open at the cursor, workspace strip, Win key, bars, sound and network) and Omarchy Settings'
     $dir = "$env:LOCALAPPDATA\OmarchyHelper"
     New-Item -ItemType Directory -Force -Path $dir | Out-Null
     Copy-Item (Join-Path $Root 'tools\OmarchyHelper.cs'), (Join-Path $Root 'tools\WorkspaceStrip.cs'), (Join-Path $Root 'tools\WinKeyMask.cs'), (Join-Path $Root 'tools\BarManager.cs'),
-              (Join-Path $Root 'tools\Open-DefaultBrowser.ps1') $dir -Force
+              (Join-Path $Root 'tools\StatusWidgets.cs'), (Join-Path $Root 'tools\Json.cs'), (Join-Path $Root 'tools\SystemApis.cs'),
+              (Join-Path $Root 'tools\OmarchySettings.cs'), (Join-Path $Root 'tools\Open-DefaultBrowser.ps1') $dir -Force
     Unblock-File "$dir\Open-DefaultBrowser.ps1" -ErrorAction SilentlyContinue   # run by whkd on the browser hotkeys
     $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
     if (-not (Test-Path $csc)) { Write-Note '.NET Framework C# compiler not found; skipping.'; return }
     & $csc /nologo /target:winexe /optimize+ /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Core.dll /r:System.Management.dll `
-        /out:"$dir\OmarchyHelper.exe" "$dir\OmarchyHelper.cs" "$dir\WorkspaceStrip.cs" "$dir\WinKeyMask.cs" "$dir\BarManager.cs" | Out-Host
+        /out:"$dir\OmarchyHelper.exe" "$dir\OmarchyHelper.cs" "$dir\WorkspaceStrip.cs" "$dir\WinKeyMask.cs" "$dir\BarManager.cs" `
+        "$dir\StatusWidgets.cs" "$dir\Json.cs" "$dir\SystemApis.cs" | Out-Host
     if ($LASTEXITCODE -ne 0) { Write-Note 'OmarchyHelper failed to compile; skipping.'; return }
+    & $csc /nologo /target:winexe /optimize+ /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Core.dll /r:Microsoft.CSharp.dll `
+        /out:"$dir\OmarchySettings.exe" "$dir\OmarchySettings.cs" "$dir\Json.cs" "$dir\SystemApis.cs" | Out-Host
+    if ($LASTEXITCODE -ne 0) { Write-Note 'Omarchy Settings failed to compile.' }
 
     $startup = [Environment]::GetFolderPath('Startup')
     # migrate from the older single-purpose helper
@@ -381,13 +386,15 @@ function Install-WeekdayTask([string]$Root) {
     }
 }
 
-function Disable-WindowsWinQ {
-    # Win+Q is Windows' own Search shortcut; Explorer sometimes catches it before whkd (Win+Q = close window).
-    # DisabledHotkeys turns single Win+letter shortcuts off for this user; Explorer reads it when it starts.
-    Write-Step 'Turning off the Windows Win+Q (Search) shortcut'
+function Disable-WindowsWinKeys {
+    # Win+Q is Windows' own Search shortcut and Win+K is Cast; Explorer sometimes catches them before whkd
+    # (Win+Q = close window, Win+K = keybindings). DisabledHotkeys turns single Win+letter shortcuts off
+    # for this user; Explorer reads it when it starts.
+    Write-Step 'Turning off the Windows Win+Q (Search) and Win+K (Cast) shortcuts'
     $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
     $current = [string](Get-ItemProperty $key -Name DisabledHotkeys -ErrorAction SilentlyContinue).DisabledHotkeys
-    if ($current -notmatch 'Q') { Set-ItemProperty $key -Name DisabledHotkeys -Value ($current + 'Q') -Type String }
+    foreach ($letter in 'Q', 'K') { if ($current -notmatch $letter) { $current += $letter } }
+    Set-ItemProperty $key -Name DisabledHotkeys -Value $current -Type String
     Write-Ok 'takes effect after signing out and back in (or restarting Explorer)'
 }
 
@@ -494,7 +501,7 @@ function Invoke-Install {
     Install-Helper $root
     Install-WeekdayTask $root
 
-    Disable-WindowsWinQ
+    Disable-WindowsWinKeys
     Add-NativeHelpers
     Install-Themes $root
     if (-not $SkipTaskbar) { Write-Step 'Auto-hiding the Windows taskbar'; [OmarchyNative]::TaskbarAutoHide($true) }
@@ -506,6 +513,7 @@ function Invoke-Install {
     Write-Host '  Win+Space  launcher        Win+Enter  terminal       Win+Q  close window'
     Write-Host '  Win+1..0   workspaces      Win+Arrows focus          Win+Shift+Arrows  swap'
     Write-Host '  Win+Ctrl+Shift+Space  themes   Win+Ctrl+Space  next wallpaper'
+    Write-Host '  Win+Alt+Space  settings    Win+Ctrl+A  sound   Win+Ctrl+W  network   Win+K  keybindings'
     Write-Host '  Win+Ctrl+Shift+R  reload komorebi config'
     Write-Host '  Sign out and back in once so every app picks up the new font.'
 }

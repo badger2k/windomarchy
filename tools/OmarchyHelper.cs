@@ -9,9 +9,10 @@
 //
 //  5. Tiles app windows komorebi missed because they got their title bar late.
 //  6. Keeps komorebi-bar running: tray bar on the Windows main display, restarts after crashes (see BarManager.cs).
+//  7. Network and sound widgets on the bar (see StatusWidgets.cs); settings come from OmarchySettings.
 //
-// Flags: --no-square-corners   --no-spawn-at-cursor   --no-workspaces   --keep-start-menu-key   --no-auto-manage   --no-bar-manager   --log
-// Build: csc /target:winexe /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Core.dll /r:System.Management.dll OmarchyHelper.cs WorkspaceStrip.cs WinKeyMask.cs BarManager.cs
+// Flags: --no-square-corners   --no-spawn-at-cursor   --no-workspaces   --keep-start-menu-key   --no-auto-manage   --no-bar-manager   --no-status   --log
+// Build: csc /target:winexe /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Core.dll /r:System.Management.dll OmarchyHelper.cs WorkspaceStrip.cs WinKeyMask.cs BarManager.cs StatusWidgets.cs Json.cs SystemApis.cs
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -72,7 +73,7 @@ static class OmarchyHelper
     [DllImport("user32.dll")] static extern IntPtr DispatchMessage(ref MSG msg);
 
     // ---------------------------------------------------------------- state
-    static bool squareCorners = true, spawnAtCursor = true, workspaces = true, maskWinKey = true, autoManage = true, barManager = true;
+    static bool squareCorners = true, spawnAtCursor = true, workspaces = true, maskWinKey = true, autoManage = true, barManager = true, statusWidgets = true;
     static string logPath;                                // --log: write decisions to %TEMP%\OmarchyHelper.log
     static void Log(string s) { if (logPath != null) try { System.IO.File.AppendAllText(logPath, DateTime.Now.ToString("HH:mm:ss.fff ") + s + Environment.NewLine); } catch { } }
     static readonly HashSet<IntPtr> seen = new HashSet<IntPtr>();
@@ -410,6 +411,7 @@ static class OmarchyHelper
             if (a == "--no-spawn-at-cursor") spawnAtCursor = false;
             if (a == "--no-auto-manage") autoManage = false;
             if (a == "--no-bar-manager") barManager = false;
+            if (a == "--no-status") statusWidgets = false;
             if (a == "--no-workspaces") workspaces = false;
             if (a == "--keep-start-menu-key") maskWinKey = false;
             if (a == "--log") logPath = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "OmarchyHelper.log");
@@ -426,10 +428,11 @@ static class OmarchyHelper
                             WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
             // WinForms message loop: pumps the WinEvent hooks and the workspace strip windows
             System.Threading.SynchronizationContext.SetSynchronizationContext(new System.Windows.Forms.WindowsFormsSynchronizationContext());
-            if ((workspaces || spawnAtCursor || autoManage || barManager) && komorebic != null) WorkspaceStrip.Start(RunKomorebic, Log, workspaces);   // komorebi state feed
+            if ((workspaces || spawnAtCursor || autoManage || barManager || statusWidgets) && komorebic != null) WorkspaceStrip.Start(RunKomorebic, Log, workspaces);   // komorebi state feed
             if (spawnAtCursor && komorebic != null) StartCursorFocus();
             if (autoManage && komorebic != null) StartAutoManage();
             if (barManager && komorebic != null) BarManager.Start(komorebic, Log);
+            if (statusWidgets && komorebic != null) StatusWidgets.Start(Log);
             StartWeekday();
             if (maskWinKey && !WinKeyMask.Start()) Log("win key mask: hook failed");
             System.Windows.Forms.Application.Run();

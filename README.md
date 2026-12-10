@@ -86,6 +86,9 @@ It also:
     only one display active), so the monitor index in the bar configs is rewritten to match. Bars that crash (komorebi-bar
     can crash in the graphics driver when displays change) are restarted, and the bars are kept out of the taskbar.
     Turn off with `--no-bar-manager`
+  - **sound and network on the bar**: a volume widget (click: sound panel, right-click: mute, scroll: volume) and a
+    network widget (Ethernet / Wi-Fi with signal; click: network panel), drawn in the theme colours.
+    Turn off with `--no-status` or in Settings > Bar
 - opens Flow Launcher on the monitor under the cursor
 - turns off komorebi's "mouse follows focus", so the cursor never jumps between monitors
 - writes the **German weekday** into the bar each day (komorebi-bar only knows English day names): OmarchyHelper
@@ -94,6 +97,27 @@ It also:
 - leaves games alone: komorebi and the helper ignore anything installed under `steamapps\common`, Epic Games,
   GOG, Xbox, Riot, EA, Ubisoft or Rockstar game folders, plus the Moonlight streaming client, so they keep their own resolution and fullscreen
 - auto-hides the Windows taskbar and enables autostart for everything
+
+## Settings
+
+**Win+Alt+Space** opens Omarchy Settings (`tools/OmarchySettings.cs`), a keyboard-friendly menu in the theme colours,
+modelled on Omarchy's menu and its Super+Ctrl panels:
+
+| Page | What you can change |
+|---|---|
+| Bar | which widgets show, and where (left / center / right, order); bar height, font size, spacing |
+| Windows | gaps between windows and at the screen edge, window border, mouse follows focus, focus follows mouse, animations |
+| Workspaces | tiling layout per monitor and workspace; tiling on / off per workspace (saved in `komorebi.json`, so it is remembered) |
+| Keybindings | every whkd shortcut: search, change, add (pick an action or a program, or type a command), remove, restore the original |
+| Sound | output / input volume and mute, default output and input device |
+| Network | connection status, Wi-Fi networks (connect with a password, disconnect) |
+| Themes | apply a theme, next wallpaper |
+| System | reload / pause / retile, restart hotkeys, bars or the helper, open the config files |
+
+Changes are saved straight away to `komorebi.json`, the bar configs and `whkdrc` (the first keybinding change keeps
+a copy as `whkdrc.bak`). **Win+Ctrl+A** and **Win+Ctrl+W** open small sound and network panels at the top right,
+like clicking the bar widgets; **Win+K** jumps to the keybindings. Wi-Fi scanning needs location access for desktop
+apps (Windows Settings > Privacy & security > Location).
 
 ## Keybindings
 
@@ -116,6 +140,9 @@ It also:
 | Ctrl+Alt+Tab | next monitor |
 | Win+Ctrl+Shift+Space | theme picker |
 | Win+Ctrl+Space | next wallpaper of the current theme |
+| Win+Alt+Space | Omarchy Settings |
+| Win+Ctrl+A / Win+Ctrl+W | sound / network panel |
+| Win+K | keybindings (Windows' own Win+K Cast shortcut is turned off) |
 | Win+Ctrl+Shift+R / P | reload komorebi / pause tiling |
 
 ## Themes
@@ -167,6 +194,10 @@ tools/OmarchyHelper.cs           helper: square corners, spawn windows at the cu
 tools/WorkspaceStrip.cs          helper: workspace numbers on the bar
 tools/WinKeyMask.cs              helper: Windows key alone doesn't open Start
 tools/BarManager.cs              helper: bars on the right monitors, restarted after crashes, no taskbar button
+tools/StatusWidgets.cs           helper: sound and network widgets on the bar
+tools/OmarchySettings.cs         settings menu and the sound / network panels (Win+Alt+Space)
+tools/SystemApis.cs              volume, audio devices, Wi-Fi and network status (shared)
+tools/Json.cs                    JSON reading / writing that keeps the config files tidy (shared)
 tools/Open-DefaultBrowser.ps1    browser hotkeys: starts the browser currently set as default in Windows
 tools/Set-BarWeekday.ps1         German weekday updater for the bar
 ```

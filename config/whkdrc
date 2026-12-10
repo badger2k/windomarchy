@@ -12,6 +12,11 @@ win + space                 : Start-Process "$env:LOCALAPPDATA\FlowLauncher\Flow
 # --- Themes (Omarchy: Super+Ctrl+Shift+Space / Super+Ctrl+Space) ----
 win + ctrl + shift + space  : Start-Process "$env:LOCALAPPDATA\OmarchyTheme\OmarchyThemes.exe"
 win + ctrl + space          : pwsh -NoProfile -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\OmarchyTheme\Set-OmarchyTheme.ps1" -NextBackground
+# --- Settings (Omarchy: Super+Alt+Space menu, Super+Ctrl+A/W panels, Super+K) ---
+win + alt + space           : Start-Process "$env:LOCALAPPDATA\OmarchyHelper\OmarchySettings.exe"
+win + ctrl + a              : Start-Process "$env:LOCALAPPDATA\OmarchyHelper\OmarchySettings.exe" -ArgumentList '--panel','audio'
+win + ctrl + w              : Start-Process "$env:LOCALAPPDATA\OmarchyHelper\OmarchySettings.exe" -ArgumentList '--panel','network'
+win + k                     : Start-Process "$env:LOCALAPPDATA\OmarchyHelper\OmarchySettings.exe" -ArgumentList '--page','keybindings'
 
 # --- Apps (Omarchy: config/hypr/bindings.conf) ---------------------
 win + return                : Start-Process wt
