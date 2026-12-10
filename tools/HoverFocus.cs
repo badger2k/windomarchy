@@ -1,9 +1,9 @@
 // HoverFocus: keeps Windows' own focus follows mouse ("Activate a window by hovering over it") switched on
 // when that is the chosen mode. Something at sign-in (komorebi starting, most likely) switches it off again,
-// so it is checked every few seconds. Mode comes from settings.json "focus_follows_mouse":
-// "windows" (default), "masir" or "off"; Windomarchy Settings (Windows page) writes it. Part of OmarchyHelper.
+// so it is checked every few seconds (one cheap SystemParametersInfo call). Mode comes from settings.json
+// "focus_follows_mouse": "windows" (default), "masir" or "off"; Windomarchy Settings (Windows page) writes it.
+// Part of OmarchyHelper.
 using System;
-using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
@@ -15,15 +15,14 @@ static class HoverFocus
 
     static Action<string> log = delegate { };
     static string mode = "windows";
-    static DateTime stamp = DateTime.MaxValue;
+    static Timer timer;
 
     public static void Start(Action<string> logger)
     {
         log = logger;
-        Check();
-        var t = new Timer { Interval = 3000 };
-        t.Tick += delegate { Check(); };
-        t.Start();
+        timer = new Timer { Interval = 3000 };
+        timer.Tick += delegate { Check(); };
+        LoadSettings();
     }
 
     public static string Mode(System.Collections.Generic.Dictionary<string, object> s)
@@ -32,13 +31,20 @@ static class HoverFocus
         return m == "masir" || m == "off" ? m : "windows";
     }
 
+    // settings.json changed (OmarchyHelper watches it) or at start
+    public static void LoadSettings()
+    {
+        if (timer == null) return;
+        try { mode = Mode(HelperSettings.Load()); } catch { }
+        timer.Enabled = mode == "windows";                 // nothing to watch in the other modes
+        Check();
+    }
+
     static void Check()
     {
+        if (mode != "windows") return;
         try
         {
-            var st = File.Exists(HelperSettings.FilePath) ? File.GetLastWriteTimeUtc(HelperSettings.FilePath) : DateTime.MinValue;
-            if (st != stamp) { stamp = st; mode = Mode(HelperSettings.Load()); }
-            if (mode != "windows") return;
             int on = 0;
             SystemParametersInfo(GET, 0, ref on, 0);
             if (on != 0) return;

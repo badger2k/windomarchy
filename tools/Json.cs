@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Text;
+using System.Threading;
 using System.Web.Script.Serialization;
 
 public static class Json
@@ -201,4 +202,30 @@ public static class HelperSettings
         }
         return result;
     }
+}
+
+// Calls back on the given context once a file has stopped changing for 200 ms (editors and our own writes
+// often save in several steps). The folder must exist; it is created when missing.
+public sealed class FileWatch : IDisposable
+{
+    readonly FileSystemWatcher watcher;
+    readonly Timer debounce;
+
+    public FileWatch(string path, SynchronizationContext context, Action changed)
+    {
+        string dir = Path.GetDirectoryName(path);
+        Directory.CreateDirectory(dir);
+        debounce = new Timer(delegate
+        {
+            if (context != null) context.Post(delegate { changed(); }, null); else changed();
+        }, null, Timeout.Infinite, Timeout.Infinite);
+        watcher = new FileSystemWatcher(dir, Path.GetFileName(path));
+        watcher.NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.Size;
+        FileSystemEventHandler h = delegate { debounce.Change(200, Timeout.Infinite); };
+        watcher.Changed += h; watcher.Created += h; watcher.Deleted += h;
+        watcher.Renamed += delegate { debounce.Change(200, Timeout.Infinite); };
+        watcher.EnableRaisingEvents = true;
+    }
+
+    public void Dispose() { watcher.Dispose(); debounce.Dispose(); }
 }

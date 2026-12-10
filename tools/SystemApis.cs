@@ -63,8 +63,8 @@ public static class Audio
     [ComImport, Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     interface IAudioEndpointVolume
     {
-        [PreserveSig] int RegisterControlChangeNotify(IntPtr notify);
-        [PreserveSig] int UnregisterControlChangeNotify(IntPtr notify);
+        [PreserveSig] int RegisterControlChangeNotify(IAudioEndpointVolumeCallback notify);
+        [PreserveSig] int UnregisterControlChangeNotify(IAudioEndpointVolumeCallback notify);
         [PreserveSig] int GetChannelCount(out int count);
         [PreserveSig] int SetMasterVolumeLevel(float db, ref Guid ctx);
         [PreserveSig] int SetMasterVolumeLevelScalar(float level, ref Guid ctx);
@@ -146,6 +146,80 @@ public static class Audio
             return s;
         }
         finally { Marshal.ReleaseComObject(store); }
+    }
+
+    [Guid("657804FA-D6AD-4496-8A60-352752AF4F89"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    public interface IAudioEndpointVolumeCallback { [PreserveSig] int OnNotify(IntPtr data); }
+
+    // Follows the default output's volume and mute without polling: Windows calls back on every change.
+    // Changed is raised on an audio thread (or the caller's, from Refresh). Call Refresh now and then to
+    // follow a change of the default device; it does nothing when the default device is the same.
+    public sealed class Watcher
+    {
+        public event Action Changed;
+        public volatile int Volume = -1;
+        public volatile bool Muted;
+        IMMDeviceEnumerator en;
+        IAudioEndpointVolume ep;
+        string id;
+        readonly Callback cb;
+
+        public Watcher() { cb = new Callback(this); Refresh(); }
+
+        public void Refresh()
+        {
+            IMMDevice d = null;
+            try
+            {
+                if (en == null) en = Enumerator();
+                string now = null;
+                if (en.GetDefaultAudioEndpoint(Output, 1, out d) == 0) d.GetId(out now); else d = null;
+                if (now == id && ep != null) return;
+                Detach();
+                id = now;
+                if (d != null)
+                {
+                    object o; Guid iid = IID_IAudioEndpointVolume;
+                    if (d.Activate(ref iid, 23, IntPtr.Zero, out o) == 0) { ep = (IAudioEndpointVolume)o; ep.RegisterControlChangeNotify(cb); }
+                }
+                Read();
+            }
+            catch { Detach(); Volume = -1; Raise(); }
+            finally { if (d != null) Marshal.ReleaseComObject(d); }
+        }
+
+        void Read()
+        {
+            int v = -1; bool m = false;
+            if (ep != null) { float f; if (ep.GetMasterVolumeLevelScalar(out f) == 0) v = (int)Math.Round(f * 100); ep.GetMute(out m); }
+            Volume = v; Muted = m;
+            Raise();
+        }
+
+        void Raise() { var c = Changed; if (c != null) c(); }
+
+        void Detach()
+        {
+            if (ep == null) return;
+            try { ep.UnregisterControlChangeNotify(cb); } catch { }
+            Marshal.ReleaseComObject(ep);
+            ep = null;
+        }
+
+        // AUDIO_VOLUME_NOTIFICATION_DATA: Guid context (16 bytes), BOOL muted, float master volume, ...
+        sealed class Callback : IAudioEndpointVolumeCallback
+        {
+            readonly Watcher w;
+            public Callback(Watcher w) { this.w = w; }
+            public int OnNotify(IntPtr data)
+            {
+                if (data == IntPtr.Zero) return 0;
+                w.Muted = Marshal.ReadInt32(data, 16) != 0;
+                w.Volume = (int)Math.Round(BitConverter.ToSingle(BitConverter.GetBytes(Marshal.ReadInt32(data, 20)), 0) * 100);
+                w.Raise();
+                return 0;
+            }
+        }
     }
 
     static IAudioEndpointVolume Endpoint(int flow)

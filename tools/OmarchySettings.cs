@@ -776,6 +776,7 @@ class BarPage : Page
         Body.SuspendLayout();
         Body.Clear();
         Body.Add(new Heading("Omarchy widgets", "Drawn by OmarchyHelper on top of the bar"), 0);
+        AddHelperToggle("Launcher", "App grid at the far left; click to open Flow Launcher", "bar_launcher");
         AddHelperToggle("Workspaces", "1-5 always, 6-10 when used; click to switch", "bar_workspaces");
         AddHelperToggle("CPU", "Gauge with the CPU load; click for Task Manager. Replaces komorebi-bar's CPU widget", "bar_cpu");
         AddHelperToggle("Network", "Wi-Fi / Ethernet icon; click for the network panel", "bar_network");

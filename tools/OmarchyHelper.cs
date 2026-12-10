@@ -15,7 +15,7 @@
 // 10. Keeps Windows' own focus follows mouse on when that is the chosen mode (see HoverFocus.cs).
 //
 // Flags: --no-square-corners   --no-spawn-at-cursor   --no-workspaces   --keep-start-menu-key   --no-auto-manage   --no-bar-manager   --no-status   --no-scroll-clip   --log
-// Build: csc /target:winexe /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Core.dll /r:System.Management.dll OmarchyHelper.cs WorkspaceStrip.cs WinKeyMask.cs BarManager.cs StatusWidgets.cs ScrollingViewport.cs CursorHider.cs HoverFocus.cs Json.cs SystemApis.cs
+// Build: csc /target:winexe /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Core.dll /r:System.Management.dll OmarchyHelper.cs WorkspaceStrip.cs WinKeyMask.cs BarManager.cs StatusWidgets.cs ScrollingViewport.cs CursorHider.cs HoverFocus.cs BarOverlay.cs Json.cs SystemApis.cs
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -30,9 +30,9 @@ static class OmarchyHelper
     // ---------------------------------------------------------------- Win32
     const int DWMWA_WINDOW_CORNER_PREFERENCE = 33, DWMWCP_DONOTROUND = 1;
     const uint EVENT_OBJECT_CREATE = 0x8000, EVENT_OBJECT_DESTROY = 0x8001, EVENT_OBJECT_SHOW = 0x8002, EVENT_OBJECT_HIDE = 0x8003;
-    const uint EVENT_OBJECT_LOCATIONCHANGE = 0x800B;
+    const uint EVENT_OBJECT_LOCATIONCHANGE = 0x800B, EVENT_SYSTEM_FOREGROUND = 0x0003;
     const uint WINEVENT_OUTOFCONTEXT = 0, WINEVENT_SKIPOWNPROCESS = 2;
-    const int OBJID_WINDOW = 0, GWL_STYLE = -16, GWL_EXSTYLE = -20;
+    const int OBJID_WINDOW = 0, OBJID_CURSOR = -9, GWL_STYLE = -16, GWL_EXSTYLE = -20;
     const uint GA_ROOT = 2, GW_OWNER = 4, MONITOR_DEFAULTTONEAREST = 2;
     const long WS_CAPTION = 0x00C00000L, WS_CHILD = 0x40000000L, WS_EX_TOOLWINDOW = 0x00000080L, WS_EX_NOACTIVATE = 0x08000000L;
     const uint SWP_NOZORDER = 0x0004, SWP_NOACTIVATE = 0x0010;
@@ -81,6 +81,7 @@ static class OmarchyHelper
     static void Log(string s) { if (logPath != null) try { System.IO.File.AppendAllText(logPath, DateTime.Now.ToString("HH:mm:ss.fff ") + s + Environment.NewLine); } catch { } }
     static readonly HashSet<IntPtr> seen = new HashSet<IntPtr>();
     static readonly WinEventProc hookProc = OnEvent;      // keep delegates alive
+    static FileWatch settingsWatch;
     static readonly EnumProc enumProc = (h, l) => { if (IsWindowVisible(h)) seen.Add(h); if (squareCorners) Square(h); return true; };
 
     // Processes whose windows are never moved (shell surfaces, the WM itself, the launcher).
@@ -208,27 +209,34 @@ static class OmarchyHelper
     static IntPtr manageCandidate;
     static int manageCandidateSince;
 
+    // Checked when the foreground window changes; the timer only runs while a candidate waits out its second.
+    static bool autoManageOn;
+    static System.Windows.Forms.Timer manageTimer;
+
     static void StartAutoManage()
     {
+        autoManageOn = true;
         WorkspaceStrip.StateChanged += delegate { var m = WorkspaceStrip.ManagedHwnds; if (m != null) everManaged.UnionWith(m); };
-        var t = new System.Windows.Forms.Timer { Interval = 250 };
-        t.Tick += delegate { CheckUnmanagedForeground(); };
-        t.Start();
+        manageTimer = new System.Windows.Forms.Timer { Interval = 250 };
+        manageTimer.Tick += delegate { CheckUnmanagedForeground(); };
+        CheckUnmanagedForeground();
     }
 
     static void CheckUnmanagedForeground()
     {
+        if (!autoManageOn) return;
         var managed = WorkspaceStrip.ManagedHwnds;
-        if (managed == null) return;
         IntPtr fg = GetForegroundWindow();
         long id = fg.ToInt64();
-        if (fg == IntPtr.Zero || managed.Contains(id) || everManaged.Contains(id) || manageTried.Contains(id)
+        if (managed == null || fg == IntPtr.Zero || managed.Contains(id) || everManaged.Contains(id) || manageTried.Contains(id)
             || !IsWindowVisible(fg) || IsCloaked(fg) || !IsAppWindowShape(fg))
-        { manageCandidate = IntPtr.Zero; return; }
+        { manageCandidate = IntPtr.Zero; manageTimer.Stop(); return; }
+        manageTimer.Start();
         if (fg != manageCandidate) { manageCandidate = fg; manageCandidateSince = Environment.TickCount; return; }
         if (unchecked(Environment.TickCount - manageCandidateSince) < 1000) return;
         manageTried.Add(id);
         manageCandidate = IntPtr.Zero;
+        manageTimer.Stop();
         Log(string.Format("not tiled by komorebi, asking it to manage {0} class={1} proc={2}", fg, ClassName(fg), ProcessName(fg)));
         ThreadPool.QueueUserWorkItem(delegate { if (GetForegroundWindow() == fg) RunKomorebic("manage"); });
     }
@@ -245,7 +253,7 @@ static class OmarchyHelper
     // is over one, komorebi's focus stays on the other monitor and new windows open there. Keep komorebi's
     // focus on the cursor's monitor whenever the workspace under the cursor is empty. Only reacts when the
     // cursor changes monitor or that workspace changes, so switching monitors by keyboard still works.
-    static string cursorFocusKey = "";
+    static int cursorFocusKey = -1;
     static int cursorFocusIssued, cursorFocusIdx = -1;
 
     // komorebi's focused monitor := the monitor under the cursor (no-op if it already is)
@@ -267,11 +275,12 @@ static class OmarchyHelper
         }
     }
 
+    // Runs on every mouse move (cursor events from the WinEvent hook, no polling) and on every komorebi state
+    // change, so it stays allocation-free: only the monitor / workspace / empty triple is compared.
+    static bool cursorFocus;
     static void StartCursorFocus()
     {
-        var t = new System.Windows.Forms.Timer { Interval = 50 };
-        t.Tick += delegate { EvaluateCursorFocus(); };
-        t.Start();
+        cursorFocus = true;
         WorkspaceStrip.StateChanged += EvaluateCursorFocus;
     }
 
@@ -284,7 +293,7 @@ static class OmarchyHelper
         foreach (var x in monitors) if (x.Rect.Contains(p.X, p.Y)) { m = x; break; }
         if (m == null || m.Focused >= m.Occupied.Count) return;
         bool empty = !m.Occupied[m.Focused];
-        string key = m.Index + ":" + m.Focused + ":" + empty;
+        int key = (m.Index << 16) | (m.Focused << 1) | (empty ? 1 : 0);
         if (key == cursorFocusKey) return;
         cursorFocusKey = key;
         if (!empty) return;
@@ -301,8 +310,18 @@ static class OmarchyHelper
     static void StartWeekday()
     {
         UpdateWeekday();
-        weekdayTimer = new System.Windows.Forms.Timer { Interval = 20000 };
-        weekdayTimer.Tick += delegate { if (DateTime.Today != weekdayDate) UpdateWeekday(); };
+        weekdayTimer = new System.Windows.Forms.Timer();          // fires just after midnight (re-armed each time)
+        weekdayTimer.Tick += delegate { if (DateTime.Today != weekdayDate) UpdateWeekday(); ArmWeekday(); };
+        Microsoft.Win32.SystemEvents.TimeChanged += delegate { UpdateWeekday(); ArmWeekday(); };
+        Microsoft.Win32.SystemEvents.PowerModeChanged += delegate { if (DateTime.Today != weekdayDate) UpdateWeekday(); ArmWeekday(); };
+        ArmWeekday();
+    }
+
+    static void ArmWeekday()
+    {
+        weekdayTimer.Stop();
+        double ms = (DateTime.Today.AddDays(1) - DateTime.Now).TotalMilliseconds + 2000;
+        weekdayTimer.Interval = (int)Math.Max(1000, Math.Min(ms, 3600000));      // at most an hour (clock drift)
         weekdayTimer.Start();
     }
 
@@ -365,9 +384,20 @@ static class OmarchyHelper
         });
     }
 
+    // The one global WinEvent hook of the helper. Mouse moves arrive here too (OBJID_CURSOR), which replaces
+    // polling the cursor position for the cursor-focus and idle-cursor features.
     static void OnEvent(IntPtr hook, uint ev, IntPtr hwnd, int idObject, int idChild, uint thread, uint time)
     {
+        if (idObject == OBJID_CURSOR)
+        {
+            if (ev != EVENT_OBJECT_LOCATIONCHANGE) return;
+            if (cursorFocus) EvaluateCursorFocus();
+            CursorHider.Moved();
+            return;
+        }
         if (hwnd == IntPtr.Zero || idObject != OBJID_WINDOW || idChild != 0) return;
+        if (scrollClip && (ev == EVENT_OBJECT_LOCATIONCHANGE || ev == EVENT_OBJECT_SHOW)) ScrollingViewport.OnWindowEvent(hwnd);
+        if (ev == EVENT_SYSTEM_FOREGROUND) { CheckUnmanagedForeground(); return; }
         if (ev == EVENT_OBJECT_DESTROY) { seen.Remove(hwnd); return; }
         if (ev == EVENT_OBJECT_CREATE && GetAncestor(hwnd, GA_ROOT) == hwnd)
         {
@@ -430,17 +460,27 @@ static class OmarchyHelper
                             WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
             SetWinEventHook(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE, IntPtr.Zero, hookProc, 0, 0,
                             WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
+            SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, IntPtr.Zero, hookProc, 0, 0,
+                            WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
             // WinForms message loop: pumps the WinEvent hooks and the workspace strip windows
             System.Threading.SynchronizationContext.SetSynchronizationContext(new System.Windows.Forms.WindowsFormsSynchronizationContext());
             if ((workspaces || spawnAtCursor || autoManage || barManager || statusWidgets || scrollClip) && komorebic != null) WorkspaceStrip.Start(RunKomorebic, Log, workspaces);   // komorebi state feed
             if (spawnAtCursor && komorebic != null) StartCursorFocus();
             if (autoManage && komorebic != null) StartAutoManage();
             if (barManager && komorebic != null) BarManager.Start(komorebic, Log);
+            if ((workspaces || statusWidgets) && komorebic != null) BarTheme.Start();
             if (statusWidgets && komorebic != null) StatusWidgets.Start(Log);
-            if (scrollClip && komorebic != null) ScrollingViewport.Start(Log);
-            CursorHider.Start(Log);                                   // does nothing until turned on in the settings
+            if (scrollClip && komorebic != null) ScrollingViewport.Start();
+            CursorHider.Start();                                      // does nothing until turned on in the settings
             HoverFocus.Start(Log);
             StartWeekday();
+            // one watcher for settings.json (written by Windomarchy Settings)
+            settingsWatch = new FileWatch(HelperSettings.FilePath, System.Threading.SynchronizationContext.Current, delegate
+            {
+                if (statusWidgets && komorebic != null) StatusWidgets.LoadSettings();
+                CursorHider.LoadSettings();
+                HoverFocus.LoadSettings();
+            });
             if (maskWinKey && !WinKeyMask.Start()) Log("win key mask: hook failed");
             System.Windows.Forms.Application.Run();
         }

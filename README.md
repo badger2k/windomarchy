@@ -88,6 +88,8 @@ It also:
     only one display active), so the monitor index in the bar configs is rewritten to match. Bars that crash (komorebi-bar
     can crash in the graphics driver when displays change) are restarted, and the bars are kept out of the taskbar.
     Turn off with `--no-bar-manager`
+  - **Launcher on the bar**: a small app-grid icon at the far left of every bar opens Flow Launcher.
+    Turn off in Settings > Bar
   - **CPU, sound and network on the bar**: a CPU gauge whose needle shows the load (click: Task Manager; it replaces
     komorebi-bar's own CPU widget), a volume widget (click: sound panel, right-click: mute, scroll: volume) and a
     network widget (Ethernet / Wi-Fi with signal; click: network panel), drawn in the theme colours.
@@ -201,10 +203,11 @@ tools/OmarchyHelper.cs           helper: square corners, spawn windows at the cu
 tools/WorkspaceStrip.cs          helper: workspace numbers on the bar
 tools/WinKeyMask.cs              helper: Windows key alone doesn't open Start
 tools/BarManager.cs              helper: bars on the right monitors, restarted after crashes, no taskbar button
-tools/StatusWidgets.cs           helper: CPU, sound and network widgets on the bar
+tools/StatusWidgets.cs           helper: launcher, CPU, sound and network widgets on the bar
 tools/ScrollingViewport.cs       helper: keeps windows of the Scrolling layout on their own monitor
 tools/CursorHider.cs             helper: hides the mouse pointer while the mouse is idle (Settings > Windows)
 tools/HoverFocus.cs              helper: keeps Windows' own focus follows mouse on (the default mode)
+tools/BarOverlay.cs              helper: shared base of the bar overlays (finds the bars, theme colours)
 tools/OmarchySettings.cs         settings menu and the sound / network panels (Win+Alt+Space)
 tools/SystemApis.cs              volume, audio devices, Wi-Fi and network status (shared)
 tools/Json.cs                    JSON reading / writing that keeps the config files tidy (shared)

@@ -60,7 +60,7 @@ static class BarManager
         configHome = Environment.GetEnvironmentVariable("KOMOREBI_CONFIG_HOME");
         if (string.IsNullOrEmpty(configHome)) configHome = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
 
-        var t = new System.Windows.Forms.Timer { Interval = 1000 };      // UI thread (STA) for the taskbar COM object
+        var t = new System.Windows.Forms.Timer { Interval = 3000 };      // UI thread (STA) for the taskbar COM object
         t.Tick += delegate { HideFromTaskbar(); };
         t.Start();
         var th = new Thread(Loop) { IsBackground = true, Name = "bars" };
@@ -80,7 +80,9 @@ static class BarManager
     // ------------------------------------------------------------------ monitor assignment
     static void Tick()
     {
-        if (Process.GetProcessesByName("komorebi").Length == 0) { barPids = new int[0]; return; }
+        var komorebi = Process.GetProcessesByName("komorebi");
+        foreach (var p in komorebi) p.Dispose();
+        if (komorebi.Length == 0) { barPids = new int[0]; return; }
         var mons = WorkspaceStrip.Latest;
         if (mons == null || mons.Count == 0) return;
 
@@ -206,21 +208,33 @@ static class BarManager
         return false;
     }
 
-    // running komorebi-bar processes by config path
+    // running komorebi-bar processes by config path. A process's command line never changes, so it is only
+    // asked for (WMI, which is slow) once per new process.
+    static readonly Dictionary<int, string> configOfPid = new Dictionary<int, string>();
+
     static Dictionary<string, List<int>> RunningBars(List<string> configs)
     {
         var result = new Dictionary<string, List<int>>(StringComparer.OrdinalIgnoreCase);
-        using (var q = new ManagementObjectSearcher("SELECT ProcessId, CommandLine FROM Win32_Process WHERE Name = 'komorebi-bar.exe'"))
-        foreach (ManagementObject o in q.Get())
+        var alive = new HashSet<int>();
+        bool unknown = false;
+        foreach (var p in Process.GetProcessesByName("komorebi-bar")) { alive.Add(p.Id); if (!configOfPid.ContainsKey(p.Id)) unknown = true; p.Dispose(); }
+        foreach (var pid in configOfPid.Keys.ToList()) if (!alive.Contains(pid)) configOfPid.Remove(pid);
+        if (unknown)
+            using (var q = new ManagementObjectSearcher("SELECT ProcessId, CommandLine FROM Win32_Process WHERE Name = 'komorebi-bar.exe'"))
+            foreach (ManagementObject o in q.Get())
+            {
+                int pid = Convert.ToInt32(o["ProcessId"]);
+                if (!alive.Contains(pid) || configOfPid.ContainsKey(pid)) continue;
+                string cmd = (o["CommandLine"] as string) ?? "";
+                var m = Regex.Match(cmd, "(?:--config|-c)\\s+(?:\"([^\"]+)\"|(\\S+))");
+                configOfPid[pid] = m.Success ? Normalize(m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value)
+                                             : Normalize(Path.Combine(configHome, "komorebi.bar.json"));
+            }
+        foreach (var kv in configOfPid)
         {
-            string cmd = (o["CommandLine"] as string) ?? "";
-            int pid = Convert.ToInt32(o["ProcessId"]);
-            var m = Regex.Match(cmd, "(?:--config|-c)\\s+(?:\"([^\"]+)\"|(\\S+))");
-            string cfg = m.Success ? Normalize(m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value)
-                                   : Normalize(Path.Combine(configHome, "komorebi.bar.json"));
             List<int> l;
-            if (!result.TryGetValue(cfg, out l)) result[cfg] = l = new List<int>();
-            l.Add(pid);
+            if (!result.TryGetValue(kv.Value, out l)) result[kv.Value] = l = new List<int>();
+            l.Add(kv.Key);
         }
         return result;
     }

@@ -1,6 +1,7 @@
 // CursorHider: hides the mouse pointer after it has not moved for a while (like Hyprland's
 // cursor:inactive_timeout) and shows it again on the next move or click. Off unless turned on in
 // Windomarchy Settings (Windows page): settings.json keys "hide_cursor" (bool) and "hide_cursor_seconds".
+// Mouse moves come from OmarchyHelper's WinEvent hook (Moved); the timer only runs while the feature is on.
 // Hiding swaps the system cursors for an empty one; Windows' own cursor scheme is reloaded to show it again
 // (also when OmarchyHelper exits, and at the next start if it ever exited while the cursor was hidden).
 // Part of OmarchyHelper.
@@ -22,57 +23,58 @@ static class CursorHider
     // every standard cursor: arrow, ibeam, wait, cross, up, size*, no, hand, app starting, help, pin, person
     static readonly uint[] Ids = { 32512, 32513, 32514, 32515, 32516, 32642, 32643, 32644, 32645, 32646, 32648, 32649, 32650, 32651, 32671, 32672 };
 
-    static Action<string> log = delegate { };
     static bool enabled, hidden;
-    static int seconds = 3;
-    static Point last;
-    static DateTime lastMove = DateTime.UtcNow, settingsStamp;
+    static int seconds = 3, lastMove = Environment.TickCount;
+    static Point hiddenAt, lastPos;
+    static Timer timer;
     static readonly string marker = Path.Combine(Path.GetTempPath(), "OmarchyHelper.cursor-hidden");
 
-    public static void Start(Action<string> logger)
+    public static void Start()
     {
-        log = logger;
         if (File.Exists(marker)) Show();                 // left hidden by a previous run that was killed
-        LoadSettings();
-        GetCursorPos(out last);
-        var t = new Timer { Interval = 150 };
-        t.Tick += delegate { Tick(); };
-        t.Start();
+        timer = new Timer { Interval = 250 };
+        timer.Tick += delegate { Tick(); };
         Application.ApplicationExit += delegate { Show(); };
         AppDomain.CurrentDomain.ProcessExit += delegate { Show(); };
+        LoadSettings();
     }
 
-    static void LoadSettings()
+    // settings.json changed (OmarchyHelper watches it) or at start
+    public static void LoadSettings()
     {
+        if (timer == null) return;
         try
         {
-            var stamp = File.Exists(HelperSettings.FilePath) ? File.GetLastWriteTimeUtc(HelperSettings.FilePath) : DateTime.MinValue;
-            if (stamp == settingsStamp) return;
-            settingsStamp = stamp;
             var s = HelperSettings.Load();
             enabled = HelperSettings.Flag(s, "hide_cursor", false);
             seconds = Math.Max(1, Math.Min(60, Json.Int(Json.Get(s, "hide_cursor_seconds"), 3)));
-            if (!enabled) Show();
         }
-        catch { }
+        catch { enabled = false; }
+        if (enabled) { lastMove = Environment.TickCount; timer.Start(); }
+        else { timer.Stop(); Show(); }
     }
 
-    static int ticks;
+    // the mouse moved (UI thread)
+    public static void Moved()
+    {
+        if (!enabled) return;
+        lastMove = Environment.TickCount;
+        if (hidden) Show();
+    }
+
     static void Tick()
     {
-        if (++ticks % 13 == 0) LoadSettings();          // about every 2 s
-        if (!enabled) return;
-        Point p;
-        if (!GetCursorPos(out p)) return;
-        bool clicked = (GetAsyncKeyState(0x01) & 0x8000) != 0 || (GetAsyncKeyState(0x02) & 0x8000) != 0 || (GetAsyncKeyState(0x04) & 0x8000) != 0;
-        if (p != last || clicked)
+        if (hidden)
         {
-            last = p;
-            lastMove = DateTime.UtcNow;
-            Show();
+            // moves over OmarchyHelper's own windows are not reported by the hook, and clicks never are
+            Point p;
+            bool clicked = (GetAsyncKeyState(0x01) & 0x8000) != 0 || (GetAsyncKeyState(0x02) & 0x8000) != 0 || (GetAsyncKeyState(0x04) & 0x8000) != 0;
+            if (clicked || (GetCursorPos(out p) && p != hiddenAt)) { lastMove = Environment.TickCount; Show(); }
             return;
         }
-        if (!hidden && (DateTime.UtcNow - lastMove).TotalSeconds >= seconds) Hide();
+        Point now;                                         // moves over our own bar widgets skip the hook
+        if (GetCursorPos(out now) && now != lastPos) { lastPos = now; lastMove = Environment.TickCount; return; }
+        if (unchecked(Environment.TickCount - lastMove) >= seconds * 1000) Hide();
     }
 
     static void Hide()
@@ -85,6 +87,7 @@ static class CursorHider
             if (c != IntPtr.Zero) SetSystemCursor(c, id);
         }
         hidden = true;
+        GetCursorPos(out hiddenAt);
         try { File.WriteAllText(marker, ""); } catch { }
     }
 

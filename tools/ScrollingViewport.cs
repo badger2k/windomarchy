@@ -1,13 +1,14 @@
 // ScrollingViewport: komorebi's Scrolling layout parks the columns that are scrolled out of view next to the
 // monitor, which on a multi-monitor setup is on top of the neighbouring display. This clips every window on a
 // Scrolling workspace (and komorebi's border around it) to its own monitor with a window region, so only the
-// part inside the monitor is drawn.
-// komorebi keeps managing the windows as usual; regions are removed again when a window leaves the layout
-// and when OmarchyHelper exits. Part of OmarchyHelper (turn off with --no-scroll-clip).
+// part inside the monitor is drawn. komorebi keeps managing the windows as usual; regions are removed again
+// when a window leaves the layout and when OmarchyHelper exits.
+// Window events come from OmarchyHelper's WinEvent hook (OnWindowEvent); nothing runs while no workspace
+// uses the Scrolling layout. Part of OmarchyHelper (turn off with --no-scroll-clip).
 using System;
 using System.Collections.Generic;
-using System.Drawing;
 using System.Diagnostics;
+using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows.Forms;
@@ -17,57 +18,56 @@ static class ScrollingViewport
     [DllImport("user32.dll")] static extern int SetWindowRgn(IntPtr h, IntPtr rgn, bool redraw);
     [DllImport("gdi32.dll")] static extern IntPtr CreateRectRgn(int l, int t, int r, int b);
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref uint val, int size);
-    const int DWMWA_BORDER_COLOR = 34;
-    const uint COLOR_NONE = 0xFFFFFFFE, COLOR_DEFAULT = 0xFFFFFFFF;
-
-    // Windows 11 draws a 1 px outline around windows outside any region: hide it while a window is clipped
-    static void Outline(long h, bool show) { uint c = show ? COLOR_DEFAULT : COLOR_NONE; DwmSetWindowAttribute(new IntPtr(h), DWMWA_BORDER_COLOR, ref c, 4); }
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
     [DllImport("user32.dll")] static extern bool IsWindow(IntPtr h);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
     [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc p, IntPtr l);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
     delegate bool EnumProc(IntPtr h, IntPtr l);
-    [DllImport("user32.dll")] static extern IntPtr SetWinEventHook(uint min, uint max, IntPtr mod, WinEventProc proc, uint pid, uint tid, uint flags);
-    delegate void WinEventProc(IntPtr hook, uint ev, IntPtr hwnd, int idObject, int idChild, uint thread, uint time);
     [StructLayout(LayoutKind.Sequential)] struct RECT { public int Left, Top, Right, Bottom; }
 
-    const uint EVENT_OBJECT_LOCATIONCHANGE = 0x800B, EVENT_OBJECT_SHOW = 0x8002, WINEVENT_OUTOFCONTEXT = 0;
+    const int DWMWA_BORDER_COLOR = 34;
+    const uint COLOR_NONE = 0xFFFFFFFE, COLOR_DEFAULT = 0xFFFFFFFF;
 
-    static Action<string> log = delegate { };
     static readonly Dictionary<long, Rectangle> monitorOf = new Dictionary<long, Rectangle>();   // window -> its monitor
     static readonly Dictionary<long, Rectangle> applied = new Dictionary<long, Rectangle>();     // window -> visible part (window coords)
     static readonly Dictionary<long, bool> isBorder = new Dictionary<long, bool>();               // komorebi border window?
-    static WinEventProc proc;                                                                    // kept alive for the hook
+    static bool started;
 
-    public static void Start(Action<string> logger)
+    static bool Active { get { return monitorOf.Count > 0 || applied.Count > 0; } }
+
+    public static void Start()
     {
-        log = logger;
+        started = true;
         WorkspaceStrip.StateChanged += Update;
-        proc = OnEvent;
-        SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, IntPtr.Zero, proc, 0, 0, WINEVENT_OUTOFCONTEXT);
-        SetWinEventHook(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE, IntPtr.Zero, proc, 0, 0, WINEVENT_OUTOFCONTEXT);
         Application.ApplicationExit += delegate { ClearAll(); };
         AppDomain.CurrentDomain.ProcessExit += delegate { ClearAll(); };
         Update();
+    }
+
+    // a window moved or was shown (OmarchyHelper's hook, UI thread)
+    public static void OnWindowEvent(IntPtr hwnd)
+    {
+        if (!started || !Active) return;
+        long h = hwnd.ToInt64();
+        if (monitorOf.ContainsKey(h)) Apply(h);
+        else if (IsBorder(h)) ApplyBorder(h);
     }
 
     // komorebi state changed (UI thread): which windows are on Scrolling workspaces now
     static void Update()
     {
         var mons = WorkspaceStrip.Latest;
-        var want = new Dictionary<long, Rectangle>();
+        Dictionary<long, Rectangle> want = null;
         if (mons != null)
             foreach (var m in mons)
-                foreach (var h in m.ScrollingHwnds) want[h] = m.Rect;
+                foreach (var h in m.ScrollingHwnds) { if (want == null) want = new Dictionary<long, Rectangle>(); want[h] = m.Rect; }
+        if (want == null && !Active) return;                        // no Scrolling workspace: nothing to do
 
         foreach (var h in new List<long>(monitorOf.Keys))
-            if (!want.ContainsKey(h)) { monitorOf.Remove(h); Clear(h); }
-        foreach (var kv in want)
-        {
-            monitorOf[kv.Key] = kv.Value;
-            Apply(kv.Key);
-        }
+            if (want == null || !want.ContainsKey(h)) { monitorOf.Remove(h); Clear(h); }
+        if (want != null)
+            foreach (var kv in want) { monitorOf[kv.Key] = kv.Value; Apply(kv.Key); }
         foreach (var b in BorderWindows()) ApplyBorder(b);
     }
 
@@ -114,14 +114,6 @@ static class ScrollingViewport
         Clear(b);
     }
 
-    static void OnEvent(IntPtr hook, uint ev, IntPtr hwnd, int idObject, int idChild, uint thread, uint time)
-    {
-        if (idObject != 0 || hwnd == IntPtr.Zero) return;        // the window itself, not the caret or cursor
-        long h = hwnd.ToInt64();
-        if (monitorOf.ContainsKey(h)) Apply(h);
-        else if ((monitorOf.Count > 0 || applied.ContainsKey(h)) && IsBorder(h)) ApplyBorder(h);
-    }
-
     static void Apply(long h) { Apply(h, monitorOf[h]); }
 
     static void Apply(long h, Rectangle mon)
@@ -145,10 +137,16 @@ static class ScrollingViewport
         }
     }
 
+    // Windows 11 draws a 1 px outline around windows outside any region: hide it while a window is clipped
+    static void Outline(long h, bool show)
+    {
+        uint c = show ? COLOR_DEFAULT : COLOR_NONE;
+        DwmSetWindowAttribute(new IntPtr(h), DWMWA_BORDER_COLOR, ref c, 4);
+    }
+
     static void Clear(long h)
     {
-        if (!applied.ContainsKey(h)) return;
-        applied.Remove(h);
+        if (!applied.Remove(h)) return;
         SetWindowRgn(new IntPtr(h), IntPtr.Zero, true);
         Outline(h, true);
     }
