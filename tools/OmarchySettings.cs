@@ -1090,7 +1090,8 @@ class WindowsPage : Page
         mff.Changed += on => { Set("mouse_follows_focus", on); Sys.KAsync("mouse-follows-focus " + (on ? "enable" : "disable")); Say("Mouse follows focus " + (on ? "on" : "off")); };
         Body.Add(new Row("Mouse follows focus", "Move the cursor to windows focused with the keyboard", mff), 0);
         var ffm = new Chooser { Options = new[] { "Off", "Windows", "masir" }, Width = Theme.Px(150) };
-        ffm.Index = Process.GetProcessesByName("masir").Length > 0 ? 2 : NativeTracking.Get() ? 1 : 0;
+        var ffmMode = Json.Get(HelperSettings.Load(), "focus_follows_mouse") as string;   // default: Windows' own
+        ffm.Index = ffmMode == "off" ? 0 : ffmMode == "masir" || (ffmMode == null && Process.GetProcessesByName("masir").Length > 0) ? 2 : 1;
         ffm.Changed += i => SetFocusFollowsMouse(i);
         Body.Add(new Row("Focus follows mouse", "Windows: built in, also for floating windows. masir: komorebi's, tiled windows only", ffm), 0);
 
@@ -1134,6 +1135,7 @@ class WindowsPage : Page
         try
         {
             bool on = mode == 2;
+            SetHelper("focus_follows_mouse", new[] { "off", "windows", "masir" }[mode]);   // OmarchyHelper keeps "windows" switched on
             // Windows' own "activate a window by hovering over it" (no raise, short delay so crossing gaps does nothing)
             NativeTracking.Set(mode == 1, 150);
             if (on && Process.GetProcessesByName("masir").Length == 0)

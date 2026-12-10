@@ -204,6 +204,7 @@ tools/BarManager.cs              helper: bars on the right monitors, restarted a
 tools/StatusWidgets.cs           helper: CPU, sound and network widgets on the bar
 tools/ScrollingViewport.cs       helper: keeps windows of the Scrolling layout on their own monitor
 tools/CursorHider.cs             helper: hides the mouse pointer while the mouse is idle (Settings > Windows)
+tools/HoverFocus.cs              helper: keeps Windows' own focus follows mouse on (the default mode)
 tools/OmarchySettings.cs         settings menu and the sound / network panels (Win+Alt+Space)
 tools/SystemApis.cs              volume, audio devices, Wi-Fi and network status (shared)
 tools/Json.cs                    JSON reading / writing that keeps the config files tidy (shared)

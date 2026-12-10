@@ -343,14 +343,14 @@ function Install-Helper([string]$Root) {
     $dir = "$env:LOCALAPPDATA\OmarchyHelper"
     New-Item -ItemType Directory -Force -Path $dir | Out-Null
     Copy-Item (Join-Path $Root 'tools\OmarchyHelper.cs'), (Join-Path $Root 'tools\WorkspaceStrip.cs'), (Join-Path $Root 'tools\WinKeyMask.cs'), (Join-Path $Root 'tools\BarManager.cs'),
-              (Join-Path $Root 'tools\StatusWidgets.cs'), (Join-Path $Root 'tools\ScrollingViewport.cs'), (Join-Path $Root 'tools\CursorHider.cs'), (Join-Path $Root 'tools\Json.cs'), (Join-Path $Root 'tools\SystemApis.cs'),
+              (Join-Path $Root 'tools\StatusWidgets.cs'), (Join-Path $Root 'tools\ScrollingViewport.cs'), (Join-Path $Root 'tools\CursorHider.cs'), (Join-Path $Root 'tools\HoverFocus.cs'), (Join-Path $Root 'tools\Json.cs'), (Join-Path $Root 'tools\SystemApis.cs'),
               (Join-Path $Root 'tools\OmarchySettings.cs'), (Join-Path $Root 'tools\Open-DefaultBrowser.ps1') $dir -Force
     Unblock-File "$dir\Open-DefaultBrowser.ps1" -ErrorAction SilentlyContinue   # run by whkd on the browser hotkeys
     $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
     if (-not (Test-Path $csc)) { Write-Note '.NET Framework C# compiler not found; skipping.'; return }
     & $csc /nologo /target:winexe /optimize+ /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Core.dll /r:System.Management.dll `
         /out:"$dir\OmarchyHelper.exe" "$dir\OmarchyHelper.cs" "$dir\WorkspaceStrip.cs" "$dir\WinKeyMask.cs" "$dir\BarManager.cs" `
-        "$dir\StatusWidgets.cs" "$dir\ScrollingViewport.cs" "$dir\CursorHider.cs" "$dir\Json.cs" "$dir\SystemApis.cs" | Out-Host
+        "$dir\StatusWidgets.cs" "$dir\ScrollingViewport.cs" "$dir\CursorHider.cs" "$dir\HoverFocus.cs" "$dir\Json.cs" "$dir\SystemApis.cs" | Out-Host
     if ($LASTEXITCODE -ne 0) { Write-Note 'OmarchyHelper failed to compile; skipping.'; return }
     & $csc /nologo /target:winexe /optimize+ /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Core.dll /r:Microsoft.CSharp.dll `
         /out:"$dir\OmarchySettings.exe" "$dir\OmarchySettings.cs" "$dir\Json.cs" "$dir\SystemApis.cs" | Out-Host
@@ -400,6 +400,16 @@ function Disable-WindowsWinKeys {
     foreach ($letter in 'Q', 'K') { if ($current -notmatch $letter) { $current += $letter } }
     Set-ItemProperty $key -Name DisabledHotkeys -Value $current -Type String
     Write-Ok 'takes effect after signing out and back in (or restarting Explorer)'
+}
+
+function Set-HelperSetting([string]$Name, $Value) {
+    $file = "$env:LOCALAPPDATA\OmarchyHelper\settings.json"
+    $s = $null
+    if (Test-Path $file) { try { $s = Read-Json $file } catch { $s = $null } }
+    if ($null -eq $s) { $s = New-Object PSObject }
+    Set-Prop $s $Name $Value
+    New-Item -ItemType Directory -Force -Path (Split-Path $file) | Out-Null
+    Write-Json $file $s
 }
 
 function Add-NativeHelpers {
@@ -517,7 +527,9 @@ function Invoke-Install {
     Add-NativeHelpers
     Install-Themes $root
     if (-not $SkipTaskbar) { Write-Step 'Auto-hiding the Windows taskbar'; [OmarchyNative]::TaskbarAutoHide($true) }
-    if ($UseMasir -or $NoFocusFollowsMouse) { [OmarchyNative]::HoverFocus($false) }
+    $ffm = if ($NoFocusFollowsMouse) { 'off' } elseif ($UseMasir) { 'masir' } else { 'windows' }
+    Set-HelperSetting 'focus_follows_mouse' $ffm      # OmarchyHelper keeps Windows' own one switched on in "windows" mode
+    if ($ffm -ne 'windows') { [OmarchyNative]::HoverFocus($false) }
     else { Write-Step 'Focus follows mouse: Windows hover-to-activate (focus only, no raise)'; [OmarchyNative]::HoverFocus($true) }
     if (-not $KeepWindowsAnimations) { Write-Step 'Turning off Windows window animations'; [OmarchyNative]::DisableWindowsAnimations() }
 
