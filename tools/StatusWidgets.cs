@@ -21,7 +21,7 @@ using System.Windows.Forms;
 
 static class StatusWidgets
 {
-    const float ItemLauncher = 22f, ItemCpu = 62f, ItemNet = 24f, ItemVol = 66f, Edge = 10f;   // logical px
+    const float ItemLauncher = 22f, ItemNet = 22f, Edge = 10f;   // logical px
     static Action<string> log = delegate { };
     static SynchronizationContext ui;
     static readonly Dictionary<string, SlotForm> slots = new Dictionary<string, SlotForm>();     // "monitor:id"
@@ -126,10 +126,15 @@ static class StatusWidgets
                 bool changed = false, restart = false, ourCpu = false;
                 var have = new HashSet<string>();
                 foreach (var side in new[] { "left_widgets", "center_widgets", "right_widgets" })
+                {
+                    var keep = new List<object>();
                     foreach (var w in Json.List(Json.Get(bar, side)))
                     {
                         string id = BarSlots.IdOf(w);
-                        if (id == null) continue;
+                        bool placeholder = BarSlots.LooksLikePlaceholder(w);
+                        if (placeholder && (id == null || have.Contains(id))) { changed = true; continue; }   // broken or a second one
+                        keep.Add(w);
+                        if (!placeholder) continue;
                         have.Add(id);
                         var date = Json.Obj(Json.Get(w, "Date"));
                         var format = Json.Obj(Json.Get(date, "format"));
@@ -137,6 +142,8 @@ static class StatusWidgets
                         if (format != null && (format["Custom"] as string) != want) { format["Custom"] = want; changed = true; }
                         if (id == "cpu" && Json.Bool(Json.Get(date, "enable"), true)) ourCpu = true;
                     }
+                    if (bar.ContainsKey(side)) bar[side] = keep;
+                }
                 var right = Json.List(Json.Get(bar, "right_widgets"));
                 foreach (var id in BarSlots.Ids)
                 {
@@ -320,13 +327,30 @@ static class StatusWidgets
 
         public SlotForm(string id) : base("omarchy-" + id) { Id = id; }
 
-        float ItemWidth { get { return Id == "cpu" ? ItemCpu : Id == "network" ? ItemNet : ItemVol; } }
+        const int CpuChars = 3, VolChars = 4;                          // "42%", "100%" (as BarSlots.Widths)
+        int digit = 8;
+
+        // the number, right-aligned in its field; a longer one ("100%" on the CPU) runs on to the right
+        void DrawField(Graphics g, string text, float left, int chars, Color c)
+        {
+            int tw = LabelWidth(g, text);
+            float x = Math.Max(left, left + chars * digit - tw);
+            DrawLabel(g, text, new RectangleF(x, 0, tw + 2, Height), c);
+        }
+
+        // measured on the window's own surface (without one, TextRenderer adds several px)
+        int LabelWidth(Graphics g, string text)
+        {
+            return TextRenderer.MeasureText(g, text, BarTheme.Font(DpiScale), Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.SingleLine).Width;
+        }
 
         protected override Rectangle Place(Rectangle bar)
         {
             var r = Slots.Get(Bar, Id);
             if (r.IsEmpty) return Rectangle.Empty;
-            int pad = (int)Math.Round(2 * DpiScale);                   // cover the placeholder's glyphs completely
+            // a little into the (empty) widget spacing on both sides: covers the placeholder's glyphs completely
+            // and leaves room for a 4-character reading like "100%"
+            int pad = (int)Math.Round(6 * DpiScale);
             return new Rectangle(r.Left - pad, bar.Top, r.Width + 2 * pad, bar.Height);
         }
 
@@ -335,8 +359,14 @@ static class StatusWidgets
             var g = e.Graphics;
             g.Clear(BackColor);
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            float w = ItemWidth * DpiScale;
-            item = new RectangleF(Math.Max(0, (Width - w) / 2f), 0, w, Height);
+            // a fixed width whatever the reading (the number is right-aligned in a field of CpuChars / VolChars
+            // characters), centred on the placeholder: the gaps to the neighbours never change
+            float s = DpiScale, w, lead = 0;
+            digit = LabelWidth(g, "0");
+            if (Id == "cpu") w = 22 * s + CpuChars * digit;
+            else if (Id == "network") w = ItemNet * s;
+            else { w = 25 * s + VolChars * digit; lead = 2 * s; }     // the speaker starts 2 px into its box
+            item = new RectangleF((Width - w) / 2f - lead, 0, w + lead, Height);
             if (Id == "cpu") DrawCpu(g, item);
             else if (Id == "network") DrawNet(g, item);
             else DrawVolume(g, item);
@@ -356,7 +386,7 @@ static class StatusWidgets
             using (var needle = new Pen(hot, 1.8f * s) { StartCap = LineCap.Round, EndCap = LineCap.Round })
                 g.DrawLine(needle, cx, cy, cx + (float)Math.Cos(a) * len, cy + (float)Math.Sin(a) * len);
             using (var b = new SolidBrush(hot)) g.FillEllipse(b, cx - 2f * s, cy - 2f * s, 4f * s, 4f * s);
-            DrawLabel(g, cpu < 0 ? "--" : cpu + "%", new RectangleF(r.Left + 22 * s, r.Top, r.Width - 22 * s, r.Height), hot);
+            DrawField(g, cpu < 0 ? "--" : cpu + "%", r.Left + 22 * s, CpuChars, hot);
         }
 
         void DrawNet(Graphics g, RectangleF r)
@@ -414,7 +444,7 @@ static class StatusWidgets
                         g.DrawArc(pen, x0 + 8 * s - rad, cy - rad, rad * 2, rad * 2, -50, 100);
                     }
             }
-            DrawLabel(g, volume < 0 ? "--" : volume + "%", new RectangleF(x0 + 25 * s, r.Top, r.Width - 27 * s, r.Height), c);
+            DrawField(g, volume < 0 ? "--" : volume + "%", x0 + 25 * s, VolChars, c);
         }
 
         Point AnchorPoint() { return new Point(Right, Bottom); }

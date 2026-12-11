@@ -205,32 +205,50 @@ public static class HelperSettings
 }
 
 // OmarchyHelper's CPU, network and sound widgets have a place among komorebi-bar's own widgets: a
-// placeholder Date widget whose text is only U+2800 (blank Braille, which komorebi-bar does not drop
-// like spaces) reserves the room, and OmarchyHelper draws the widget on top of it (found through UI
-// Automation). The text's length tells the widgets apart (length % 3) and sizes the slot for the font.
+// placeholder Date widget reserves the room and OmarchyHelper draws the widget on top of it (found through
+// UI Automation). The placeholder text is blank: U+2800 (blank Braille; komorebi-bar drops text that is only
+// spaces and trims trailing ones) at both ends, spaces in between. The number of U+2800 tells the widgets
+// apart; the spaces (finer steps) size the slot to the widget, so the gaps match komorebi-bar's own spacing.
+// network is just two U+2800 (21.5 px); the others always have a space, which keeps them apart from the
+// U+2800-only placeholders of earlier versions (told apart by length % 3).
 public static class BarSlots
 {
     public static readonly string[] Ids = { "cpu", "network", "sound" };
-    static readonly double[] Widths = { 62, 24, 66 };            // logical px each widget needs
+    static readonly double[] Widths = { 46, 22, 58 };            // logical px each widget draws ("42%", icon, "100%")
+    static readonly int[] Marks = { 3, 2, 4 };                   // U+2800 characters per widget
     public const char Blank = '\u2800';
 
-    // the placeholder text for a widget at the bar's font size
+    // the placeholder text for a widget at the bar's font size (measured in komorebi-bar at 12.5 px:
+    // U+2800 is 10.75 px wide, a space 7.5 px)
     public static string Text(string id, double fontSize)
     {
         int i = Array.IndexOf(Ids, id);
-        double perChar = 0.86 * (fontSize > 0 ? fontSize : 12.5);  // measured: 10.75 px per character at 12.5
-        int n = Math.Max(1, (int)Math.Ceiling(Widths[i] / perChar));
-        while (n % 3 != i) n++;
-        if (n < 3) n += 3;
-        return new string(Blank, n);
+        double f = fontSize > 0 ? fontSize : 12.5;
+        double rest = Widths[i] - Marks[i] * 0.86 * f;
+        if (id == "network") return new string(Blank, 2);
+        int spaces = Math.Max(1, (int)Math.Round(rest / (0.6 * f)));
+        return Blank + new string(' ', spaces) + new string(Blank, Marks[i] - 1);
     }
 
     // the widget id of a placeholder text, or null
     public static string IdOfText(string s)
     {
-        if (string.IsNullOrEmpty(s) || s.Length < 3) return null;
-        foreach (char c in s) if (c != Blank) return null;
-        return Ids[s.Length % 3];
+        if (string.IsNullOrEmpty(s) || s[0] != Blank) return null;
+        int marks = 0, spaces = 0;
+        foreach (char c in s) { if (c == Blank) marks++; else if (c == ' ') spaces++; else return null; }
+        if (spaces == 0) return marks == 2 ? "network" : marks >= 3 ? Ids[marks % 3] : null;   // >= 3: earlier versions
+        if (s[s.Length - 1] != Blank) return null;
+        int i = Array.IndexOf(Marks, marks);
+        return i < 0 ? null : Ids[i];
+    }
+
+    // blank text made of U+2800 and spaces: a placeholder, possibly a broken or outdated one
+    public static bool LooksLikePlaceholder(object entry)
+    {
+        var s = Json.Get(Json.Get(Json.Get(entry, "Date"), "format"), "Custom") as string;
+        if (string.IsNullOrEmpty(s) || s.IndexOf(Blank) < 0) return false;
+        foreach (char c in s) if (c != Blank && c != ' ') return false;
+        return true;
     }
 
     // the widget id of a bar config entry ({"Date": {"format": {"Custom": "..."}}}), or null

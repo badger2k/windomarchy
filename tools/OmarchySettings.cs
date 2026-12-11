@@ -756,6 +756,7 @@ class BarPage : Page
                 var settings = Json.Obj(d[kind]) ?? new Dictionary<string, object>();
                 string ours = BarSlots.IdOf(w);
                 if (ours != null) kind = "Omarchy:" + ours;
+                else if (BarSlots.LooksLikePlaceholder(w)) continue;      // broken placeholder: OmarchyHelper removes it
                 if (widgets.Any(x => x.Kind == kind)) continue;
                 bool on = kind == "Komorebi" || Json.Bool(Json.Get(settings, "enable"), true);
                 widgets.Add(new Widget { Kind = kind, Pos = pos, On = on, Settings = settings });
