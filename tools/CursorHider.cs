@@ -1,6 +1,6 @@
 // CursorHider: hides the mouse pointer after it has not moved for a while (like Hyprland's
 // cursor:inactive_timeout) and shows it again on the next move or click. Off unless turned on in
-// Windomarchy Settings (Windows page): settings.json keys "hide_cursor" (bool) and "hide_cursor_seconds".
+// Winomarchy Settings (Windows page): settings.json keys "hide_cursor" (bool) and "hide_cursor_seconds".
 // Mouse moves come from OmarchyHelper's WinEvent hook (Moved); the timer only runs while the feature is on.
 // Hiding swaps the system cursors for an empty one; Windows' own cursor scheme is reloaded to show it again
 // (also when OmarchyHelper exits, and at the next start if it ever exited while the cursor was hidden).

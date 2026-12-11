@@ -1,7 +1,7 @@
 // HoverFocus: keeps Windows' own focus follows mouse ("Activate a window by hovering over it") switched on
 // when that is the chosen mode. Something at sign-in (komorebi starting, most likely) switches it off again,
 // so it is checked every few seconds (one cheap SystemParametersInfo call). Mode comes from settings.json
-// "focus_follows_mouse": "windows" (default), "masir" or "off"; Windomarchy Settings (Windows page) writes it.
+// "focus_follows_mouse": "windows" (default), "masir" or "off"; Winomarchy Settings (Windows page) writes it.
 // Part of OmarchyHelper.
 using System;
 using System.Runtime.InteropServices;

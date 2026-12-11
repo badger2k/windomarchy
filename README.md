@@ -1,8 +1,10 @@
-# windomarchy
+# winomarchy-komorebi
 
 An [Omarchy](https://omarchy.org)-style tiling desktop for **Windows 11**, built on
 [komorebi](https://github.com/LGUG2Z/komorebi), with all of Omarchy's themes one keypress away
 (default: the community theme [Mechanoonna](https://github.com/HANCORE-linux/omarchy-mechanoonna-theme)).
+
+> The main edition is now [winomarchy](https://github.com/badger2k/winomarchy), the same desktop on GlazeWM.
 
 One script sets up a fresh PC: it installs every dependency with winget, writes all configs, and starts the desktop.
 
@@ -21,7 +23,7 @@ Open a **normal** PowerShell window (not "Run as administrator"). winget asks fo
 **Straight from GitHub, no clone**
 
 ```powershell
-irm https://raw.githubusercontent.com/badger2k/windomarchy/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/badger2k/winomarchy-komorebi/main/install.ps1 | iex
 ```
 
 > To install from a fork, set `$env:OMARCHY_KOMOREBI_REPO = 'owner/repo'` first.
@@ -110,7 +112,7 @@ It also:
 
 ## Settings
 
-**Win+Alt+Space** opens Windomarchy Settings (`tools/OmarchySettings.cs`), a keyboard-friendly menu in the theme colours,
+**Win+Alt+Space** opens Winomarchy Settings (`tools/OmarchySettings.cs`), a keyboard-friendly menu in the theme colours,
 modelled on Omarchy's menu and its Super+Ctrl panels:
 
 | Page | What you can change |
@@ -151,7 +153,7 @@ apps (Windows Settings > Privacy & security > Location).
 | Ctrl+Alt+Tab | next monitor |
 | Win+Ctrl+Shift+Space | theme picker |
 | Win+Ctrl+Space | next wallpaper of the current theme |
-| Win+Alt+Space | Windomarchy Settings |
+| Win+Alt+Space | Winomarchy Settings |
 | Win+Ctrl+A / Win+Ctrl+W | sound / network panel |
 | Win+K | keybindings (Windows' own Win+K Cast shortcut is turned off) |
 | Win+Ctrl+Shift+R / P | reload komorebi / pause tiling |

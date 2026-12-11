@@ -36,7 +36,7 @@ static class Program
     [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int pid);
     [StructLayout(LayoutKind.Sequential)] public struct COPYDATASTRUCT { public IntPtr dwData; public int cbData; public IntPtr lpData; }
     public const int WM_COPYDATA = 0x4A;
-    public const string MainTitle = "Windomarchy Settings", PanelTitle = "Windomarchy Panel";
+    public const string MainTitle = "Winomarchy Settings", PanelTitle = "Winomarchy Panel";
 
     [STAThread]
     static void Main(string[] args)
@@ -733,9 +733,9 @@ class BarPage : Page
         new[] { "Keyboard", "Keyboard layout", "right" },
         new[] { "Update", "komorebi update available", "right" },
         // drawn by OmarchyHelper over a placeholder (BarSlots), so they can go anywhere among the others
-        new[] { "Omarchy:cpu", "CPU gauge (Windomarchy)", "right" },
-        new[] { "Omarchy:network", "Network icon (Windomarchy)", "right" },
-        new[] { "Omarchy:sound", "Sound (Windomarchy)", "right" },
+        new[] { "Omarchy:cpu", "CPU gauge (Winomarchy)", "right" },
+        new[] { "Omarchy:network", "Network icon (Winomarchy)", "right" },
+        new[] { "Omarchy:sound", "Sound (Winomarchy)", "right" },
     };
 
     static bool IsOurs(string kind) { return kind.StartsWith("Omarchy:"); }
@@ -835,7 +835,7 @@ class BarPage : Page
             w.On = on;
             // komorebi-bar's Network widget only shows an icon unless activity is switched on
             if (on && w.Kind == "Network") { w.Settings["show_activity"] = true; w.Settings["show_total_activity"] = false; }
-            // komorebi-bar's CPU widget and the Windomarchy CPU gauge replace each other
+            // komorebi-bar's CPU widget and the Winomarchy CPU gauge replace each other
             string other = w.Kind == "Cpu" ? "Omarchy:cpu" : w.Kind == "Omarchy:cpu" ? "Cpu" : null;
             var o = other == null ? null : widgets.FirstOrDefault(x => x.Kind == other);
             if (on && o != null && o.On) { o.On = false; Render(); }
@@ -852,7 +852,7 @@ class BarPage : Page
         up.Pressed += delegate { MoveWidget(w, -1); };
         down.Pressed += delegate { MoveWidget(w, 1); };
         string where = w.Kind == "Systray" ? "Main display only; pick its icons on the Tray page"
-                     : w.Kind == "Cpu" ? "komorebi-bar's icon; turning it on turns the Windomarchy CPU gauge off"
+                     : w.Kind == "Cpu" ? "komorebi-bar's icon; turning it on turns the Winomarchy CPU gauge off"
                      : w.Kind == "Omarchy:cpu" ? "Needle gauge; click for Task Manager"
                      : w.Kind == "Omarchy:network" ? "Wi-Fi / Ethernet icon; click for the network panel"
                      : w.Kind == "Omarchy:sound" ? "Volume; click for the sound panel, scroll to change, right-click to mute" : null;
@@ -1493,7 +1493,7 @@ static class Keybinds
         var added = bindings.Where(b => b.Line < 0).ToList();
         if (added.Count > 0)
         {
-            const string header = "# --- Added in Windomarchy Settings ------------------------------";
+            const string header = "# --- Added in Winomarchy Settings ------------------------------";
             if (!output.Any(l => l.StartsWith("# --- Added in ") && l.Contains("Settings"))) { output.Add(""); output.Add(header); }
             output.AddRange(added.Select(Format));
         }
@@ -2186,7 +2186,7 @@ class MainForm : Shell
         header.Paint += (s, e) =>
         {
             var g = e.Graphics;
-            using (var f = Theme.Bold(16)) Theme.Text(g, "windomarchy", f, new Rectangle(Theme.Px(22), 0, Theme.Px(200), header.Height), Theme.Accent, TextFormatFlags.VerticalCenter);
+            using (var f = Theme.Bold(16)) Theme.Text(g, "winomarchy", f, new Rectangle(Theme.Px(22), 0, Theme.Px(200), header.Height), Theme.Accent, TextFormatFlags.VerticalCenter);
             using (var f = Theme.Font(14)) Theme.Text(g, "settings", f, new Rectangle(Theme.Px(152), 0, Theme.Px(200), header.Height), Theme.Sub, TextFormatFlags.VerticalCenter);
             using (var f = Theme.Font(12)) Theme.Text(g, "Esc close   Ctrl+Tab next page", f, new Rectangle(header.Width - Theme.Px(320), 0, Theme.Px(260), header.Height), Theme.Muted, TextFormatFlags.VerticalCenter | TextFormatFlags.Right);
             using (var f = Theme.Font(16)) Theme.Text(g, "x", f, new Rectangle(header.Width - Theme.Px(44), 0, Theme.Px(30), header.Height), Theme.Sub, TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter);

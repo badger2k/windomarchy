@@ -3,7 +3,7 @@
 //   cpu       gauge whose needle shows the load, plus the percentage; click = Task Manager
 //   network   Wi-Fi signal, Ethernet, or a crossed-out icon when offline; click = network panel
 //   sound     speaker with volume level; click = sound panel, right-click = mute, scroll = volume +-5
-// CPU, network and sound sit among komorebi-bar's own widgets, in the order chosen in Windomarchy
+// CPU, network and sound sit among komorebi-bar's own widgets, in the order chosen in Winomarchy
 // Settings (Bar page): each has a placeholder widget in the bar config (BarSlots in Json.cs) and is drawn
 // over it (Slots in BarOverlay.cs). Missing placeholders are added at the right end of the bar.
 // Nothing polls fast: volume comes from Windows' change notifications, the network from address-change

@@ -48,7 +48,7 @@ static class WorkspaceStrip
     public static event Action StateChanged;                // UI thread
     static bool showStrip = true, enabled;
 
-    // Show or hide the strip at runtime (Windomarchy Settings, Bar page); no effect when started with --no-workspaces.
+    // Show or hide the strip at runtime (Winomarchy Settings, Bar page); no effect when started with --no-workspaces.
     public static void SetVisible(bool visible)
     {
         if (!enabled) return;

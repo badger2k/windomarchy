@@ -495,7 +495,7 @@ static class OmarchyHelper
             CursorHider.Start();                                      // does nothing until turned on in the settings
             HoverFocus.Start(Log);
             StartWeekday();
-            // one watcher for settings.json (written by Windomarchy Settings)
+            // one watcher for settings.json (written by Winomarchy Settings)
             settingsWatch = new FileWatch(HelperSettings.FilePath, System.Threading.SynchronizationContext.Current, delegate
             {
                 if (statusWidgets && komorebic != null) StatusWidgets.LoadSettings();

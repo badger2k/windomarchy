@@ -1,11 +1,11 @@
 <#
-    windomarchy: Omarchy-style tiling desktop for Windows 11
+    winomarchy-komorebi: Omarchy-style tiling desktop for Windows 11
     ==============================================================
     komorebi (tiling WM) + whkd (hotkeys) + komorebi-bar, focus follows mouse (Windows' own, or masir)
     + Flow Launcher, with all Omarchy themes (picker on Win+Ctrl+Shift+Space); default "Mechanoonna".
 
     Run from a clone:      .\install.cmd            (or: powershell -ExecutionPolicy Bypass -File .\install.ps1)
-    Run straight from GH:  irm https://raw.githubusercontent.com/badger2k/windomarchy/main/install.ps1 | iex
+    Run straight from GH:  irm https://raw.githubusercontent.com/badger2k/winomarchy-komorebi/main/install.ps1 | iex
 
     Run as your NORMAL user (not "Run as administrator"); winget asks for UAC itself
     where an installer needs it. Safe to re-run: existing configs are backed up first.
@@ -15,7 +15,7 @@
 #>
 param(
     # GitHub "owner/repo" to download the config files from when run via `irm | iex`.
-    [string]$Repo = $(if ($env:OMARCHY_KOMOREBI_REPO) { $env:OMARCHY_KOMOREBI_REPO } else { 'badger2k/windomarchy' }),
+    [string]$Repo = $(if ($env:OMARCHY_KOMOREBI_REPO) { $env:OMARCHY_KOMOREBI_REPO } else { 'badger2k/winomarchy-komorebi' }),
     [string]$Branch = 'main',
     # Install the newest package versions instead of the tested, pinned ones.
     [switch]$Latest,
@@ -339,7 +339,7 @@ function Get-HelperArgs {
 }
 
 function Install-Helper([string]$Root) {
-    Write-Step 'Building OmarchyHelper (square corners, windows open at the cursor, workspace strip, Win key, bars, sound and network) and Windomarchy Settings'
+    Write-Step 'Building OmarchyHelper (square corners, windows open at the cursor, workspace strip, Win key, bars, sound and network) and Winomarchy Settings'
     $dir = "$env:LOCALAPPDATA\OmarchyHelper"
     New-Item -ItemType Directory -Force -Path $dir | Out-Null
     Copy-Item (Join-Path $Root 'tools\OmarchyHelper.cs'), (Join-Path $Root 'tools\WorkspaceStrip.cs'), (Join-Path $Root 'tools\WinKeyMask.cs'), (Join-Path $Root 'tools\BarManager.cs'),
@@ -355,7 +355,7 @@ function Install-Helper([string]$Root) {
     if ($LASTEXITCODE -ne 0) { Write-Note 'OmarchyHelper failed to compile; skipping.'; return }
     & $csc /nologo /target:winexe /optimize+ /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Core.dll /r:Microsoft.CSharp.dll `
         /out:"$dir\OmarchySettings.exe" "$dir\OmarchySettings.cs" "$dir\Json.cs" "$dir\SystemApis.cs" | Out-Host
-    if ($LASTEXITCODE -ne 0) { Write-Note 'Windomarchy Settings failed to compile.' }
+    if ($LASTEXITCODE -ne 0) { Write-Note 'Winomarchy Settings failed to compile.' }
 
     $startup = [Environment]::GetFolderPath('Startup')
     # migrate from the older single-purpose helper
