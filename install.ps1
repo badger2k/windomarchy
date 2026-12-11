@@ -349,6 +349,7 @@ function Install-Helper([string]$Root) {
     $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
     if (-not (Test-Path $csc)) { Write-Note '.NET Framework C# compiler not found; skipping.'; return }
     & $csc /nologo /target:winexe /optimize+ /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Core.dll /r:System.Management.dll `
+        /lib:"$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\WPF" /r:UIAutomationClient.dll /r:UIAutomationTypes.dll /r:WindowsBase.dll `
         /out:"$dir\OmarchyHelper.exe" "$dir\OmarchyHelper.cs" "$dir\WorkspaceStrip.cs" "$dir\WinKeyMask.cs" "$dir\BarManager.cs" `
         "$dir\StatusWidgets.cs" "$dir\ScrollingViewport.cs" "$dir\CursorHider.cs" "$dir\HoverFocus.cs" "$dir\BarOverlay.cs" "$dir\Json.cs" "$dir\SystemApis.cs" | Out-Host
     if ($LASTEXITCODE -ne 0) { Write-Note 'OmarchyHelper failed to compile; skipping.'; return }

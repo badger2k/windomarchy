@@ -1,10 +1,11 @@
 // StatusWidgets: the widgets OmarchyHelper draws on komorebi-bar (like Omarchy's waybar).
-//   left end:   launcher (app grid); click = Flow Launcher
-//   right end:  cpu      gauge whose needle shows the load, plus the percentage; click = Task Manager
-//               network  Wi-Fi signal, Ethernet, or a crossed-out icon when offline; click = network panel
-//               sound    speaker with volume level; click = sound panel, right-click = mute, scroll = volume +-5
-// Turned on and off in Windomarchy Settings (Bar page): settings.json keys bar_launcher, bar_cpu, bar_network,
-// bar_volume. The bars' right padding is widened so komorebi-bar's own widgets make room.
+//   launcher  app grid at the far left; click = Flow Launcher
+//   cpu       gauge whose needle shows the load, plus the percentage; click = Task Manager
+//   network   Wi-Fi signal, Ethernet, or a crossed-out icon when offline; click = network panel
+//   sound     speaker with volume level; click = sound panel, right-click = mute, scroll = volume +-5
+// CPU, network and sound sit among komorebi-bar's own widgets, in the order chosen in Windomarchy
+// Settings (Bar page): each has a placeholder widget in the bar config (BarSlots in Json.cs) and is drawn
+// over it (Slots in BarOverlay.cs). Missing placeholders are added at the right end of the bar.
 // Nothing polls fast: volume comes from Windows' change notifications, the network from address-change
 // events (Wi-Fi signal every 15 s), the CPU load every 2 s. Part of OmarchyHelper.
 using System;
@@ -20,10 +21,10 @@ using System.Windows.Forms;
 
 static class StatusWidgets
 {
-    const float ItemLauncher = 22f, ItemCpu = 62f, ItemNet = 24f, ItemVol = 66f, Spacing = 10f, Edge = 10f;   // logical px
+    const float ItemLauncher = 22f, ItemCpu = 62f, ItemNet = 24f, ItemVol = 66f, Edge = 10f;   // logical px
     static Action<string> log = delegate { };
     static SynchronizationContext ui;
-    static readonly Dictionary<int, RightForm> rights = new Dictionary<int, RightForm>();
+    static readonly Dictionary<string, SlotForm> slots = new Dictionary<string, SlotForm>();     // "monitor:id"
     static readonly Dictionary<int, LauncherForm> launchers = new Dictionary<int, LauncherForm>();
     static bool showLauncher = true, showCpu = true, showNet = true, showVol = true;
     static int cpu = -1;
@@ -37,12 +38,18 @@ static class StatusWidgets
         log = logger;
         ui = SynchronizationContext.Current;
         settingsExe = Path.Combine(Path.GetDirectoryName(Application.ExecutablePath), "OmarchySettings.exe");
+        Slots.Start();
+        Slots.Changed += Track;
+        BarOverlay.Ticked += FollowBars;
         LoadSettings();
+        // the bar configs: placeholders added or resized when the font changes
+        foreach (var cfg in HelperSettings.BarConfigs())
+            barWatches.Add(new FileWatch(cfg, ui, delegate { ApplyBarLayout(false); Slots.Refresh(); }));
 
         try
         {
             sound = new Audio.Watcher();
-            sound.Changed += delegate { ui.Post(delegate { Repaint(); }, null); };
+            sound.Changed += delegate { ui.Post(delegate { Repaint("sound"); }, null); };
         }
         catch (Exception e) { log("status widgets: sound: " + e.Message); }
         NetworkChange.NetworkAddressChanged += delegate { PollNetwork(); };
@@ -62,17 +69,7 @@ static class StatusWidgets
         PollNetwork(); PollCpu(); Track();
     }
 
-    static float RightWidth
-    {
-        get
-        {
-            float w = 0; int n = 0;
-            if (showCpu) { w += ItemCpu; n++; }
-            if (showNet) { w += ItemNet; n++; }
-            if (showVol) { w += ItemVol; n++; }
-            return n == 0 ? 0 : w + (n - 1) * Spacing;
-        }
-    }
+    static readonly List<FileWatch> barWatches = new List<FileWatch>();
 
     // settings.json changed (OmarchyHelper watches it) or at start
     public static void LoadSettings()
@@ -84,14 +81,13 @@ static class StatusWidgets
         showVol = HelperSettings.Flag(s, "bar_volume", true);
         WorkspaceStrip.LeftPad = showLauncher ? Edge + ItemLauncher + 8 : Edge;   // the strip starts after the launcher
         WorkspaceStrip.SetVisible(HelperSettings.Flag(s, "bar_workspaces", true));
-        ApplyBarPadding();
+        ApplyBarLayout(true);
         Track();
-        Repaint();
     }
 
-    static void Repaint() { foreach (var f in rights.Values) f.Invalidate(); }
+    static void Repaint(string id) { foreach (var f in slots.Values) if (f.Id == id) f.Invalidate(); }
 
-    // ---------------------------------------------------------------- room on the bar
+    // ---------------------------------------------------------------- the bar configs
     // Read a komorebi-bar spacing value (number, grouped or individual) as left, right, top, bottom.
     static double[] Sides(object p, double l, double r, double t, double b)
     {
@@ -112,45 +108,68 @@ static class StatusWidgets
         return new Dictionary<string, object> { { "left", l }, { "right", r }, { "top", t }, { "bottom", b } };
     }
 
-    // Make room on the right of every bar for these widgets. komorebi-bar (egui) stores each side of its
-    // padding and margin in a signed byte, so one of them holds at most 127 px: the rest goes into the margin.
-    // Bars restart afterwards (BarManager), because komorebi-bar only reads padding when it starts.
-    const double MaxSide = 127;
-    static void ApplyBarPadding()
+    // Every bar config gets a placeholder for each widget (new ones at the right end, switched on or off as in
+    // settings.json), sized for the bar's font. When our CPU gauge is on, komorebi-bar's own CPU widget is off.
+    // Earlier versions kept the widgets at the right end by widening the bars' right padding and margin:
+    // that is undone once (settings.json "bar_layout": 2), with a bar restart since padding needs one.
+    static void ApplyBarLayout(bool migrate)
     {
+        var s = HelperSettings.Load();
+        migrate = migrate && Json.Int(Json.Get(s, "bar_layout"), 0) < 2;
         foreach (var cfg in HelperSettings.BarConfigs())
         {
             try
             {
                 var bar = Json.ReadFile(cfg);
                 if (bar == null) continue;
-                object p = Json.Get(bar, "padding"), mg = Json.Get(bar, "margin");
-                var pad = Sides(p, 10, 10, 10, 10);
-                var mar = Sides(mg, 0, 0, 0, 0);
-                double need = pad[0] + (RightWidth > 0 ? RightWidth + 12 : 0);
-                double padRight = Math.Min(need, MaxSide), marRight = need - padRight;
-                var wantPad = Individual(pad[0], padRight, pad[2], pad[3]);
-                var wantMar = Individual(mar[0], marRight, mar[2], mar[3]);
-                bool marEmpty = mg == null && marRight == 0;
-                // our CPU gauge replaces komorebi-bar's own CPU widget
-                bool cpuChanged = false;
-                if (showCpu)
+                double font = Json.Num(Json.Get(bar, "font_size"), 12.5);
+                bool changed = false, restart = false, ourCpu = false;
+                var have = new HashSet<string>();
+                foreach (var side in new[] { "left_widgets", "center_widgets", "right_widgets" })
+                    foreach (var w in Json.List(Json.Get(bar, side)))
+                    {
+                        string id = BarSlots.IdOf(w);
+                        if (id == null) continue;
+                        have.Add(id);
+                        var date = Json.Obj(Json.Get(w, "Date"));
+                        var format = Json.Obj(Json.Get(date, "format"));
+                        string want = BarSlots.Text(id, font);
+                        if (format != null && (format["Custom"] as string) != want) { format["Custom"] = want; changed = true; }
+                        if (id == "cpu" && Json.Bool(Json.Get(date, "enable"), true)) ourCpu = true;
+                    }
+                var right = Json.List(Json.Get(bar, "right_widgets"));
+                foreach (var id in BarSlots.Ids)
+                {
+                    if (have.Contains(id)) continue;
+                    bool on = HelperSettings.Flag(s, BarSlots.Key(id), true);
+                    right.Add(BarSlots.Entry(id, font, on));
+                    if (id == "cpu" && on) ourCpu = true;
+                    changed = true;
+                }
+                bar["right_widgets"] = right;
+                if (ourCpu)
                     foreach (var side in new[] { "left_widgets", "center_widgets", "right_widgets" })
                         foreach (var w in Json.List(Json.Get(bar, side)))
                         {
-                            var cfgCpu = Json.Obj(Json.Get(w, "Cpu"));
-                            if (cfgCpu != null && Json.Bool(Json.Get(cfgCpu, "enable"), false)) { cfgCpu["enable"] = false; cpuChanged = true; }
+                            var c = Json.Obj(Json.Get(w, "Cpu"));
+                            if (c != null && Json.Bool(Json.Get(c, "enable"), false)) { c["enable"] = false; changed = true; }
                         }
-                bool padChanged = Json.Write(p) != Json.Write(wantPad) || (!marEmpty && Json.Write(mg) != Json.Write(wantMar));
-                if (!cpuChanged && !padChanged) continue;
-                bar["padding"] = wantPad;
-                if (!marEmpty) bar["margin"] = wantMar;
+                if (migrate)
+                {
+                    object p = Json.Get(bar, "padding"), mg = Json.Get(bar, "margin");
+                    var pad = Sides(p, 10, 10, 10, 10);
+                    var mar = Sides(mg, 0, 0, 0, 0);
+                    if (pad[1] != pad[0]) { bar["padding"] = Individual(pad[0], pad[0], pad[2], pad[3]); restart = true; }
+                    if (mg != null && mar[1] != 0) { bar["margin"] = Individual(mar[0], 0, mar[2], mar[3]); restart = true; }
+                }
+                if (!changed && !restart) continue;
                 Json.WriteFile(cfg, bar);
-                if (padChanged) BarManager.RequestRestart(cfg);
-                log("status widgets: bar padding right=" + padRight + " margin right=" + marRight + " in " + Path.GetFileName(cfg));
+                if (restart) BarManager.RequestRestart(cfg);
+                log("status widgets: updated " + Path.GetFileName(cfg) + (restart ? " (bar restarts: padding)" : ""));
             }
-            catch (Exception e) { log("status widgets: padding: " + e.Message); }
+            catch (Exception e) { log("status widgets: bar layout: " + e.Message); }
         }
+        if (migrate) { s["bar_layout"] = 2; try { HelperSettings.Save(s); } catch { } }
     }
 
     // ---------------------------------------------------------------- data
@@ -167,7 +186,7 @@ static class StatusWidgets
         lastIdle = idle; lastTotal = total;
         if (first || dt <= 0) return;
         int v = Math.Max(0, Math.Min(100, (int)Math.Round(100.0 * (dt - di) / dt)));
-        if (v != cpu) { cpu = v; Repaint(); }
+        if (v != cpu) { cpu = v; Repaint("cpu"); }
     }
 
     static int polling;
@@ -183,7 +202,7 @@ static class StatusWidgets
                 {
                     bool changed = n.Kind != net.Kind || n.Signal != net.Signal;
                     net = n;
-                    if (changed) Repaint();
+                    if (changed) Repaint("network");
                 }, null);
             }
             catch { }
@@ -191,28 +210,46 @@ static class StatusWidgets
         });
     }
 
-    // ---------------------------------------------------------------- one launcher and one right-hand form per bar
+    // ---------------------------------------------------------------- the windows: per bar a launcher and one per slot
     static void Track()
     {
         var mons = WorkspaceStrip.Latest;
-        var seen = new HashSet<int>();
+        var seen = new HashSet<string>();
+        var seenMon = new HashSet<int>();
         if (mons != null)
             foreach (var m in mons)
             {
-                seen.Add(m.Index);
-                Sync(rights, m, RightWidth > 0, () => new RightForm());
-                Sync(launchers, m, showLauncher, () => new LauncherForm());
+                seenMon.Add(m.Index);
+                Sync(launchers, m.Index, m, showLauncher, () => new LauncherForm());
+                foreach (var id in BarSlots.Ids)
+                {
+                    string key = m.Index + ":" + id;
+                    seen.Add(key);
+                    string cid = id;
+                    Sync(slots, key, m, true, () => new SlotForm(cid));
+                }
             }
-        foreach (var idx in new List<int>(rights.Keys)) if (!seen.Contains(idx)) { rights[idx].Close(); rights.Remove(idx); }
-        foreach (var idx in new List<int>(launchers.Keys)) if (!seen.Contains(idx)) { launchers[idx].Close(); launchers.Remove(idx); }
+        foreach (var k in new List<string>(slots.Keys)) if (!seen.Contains(k)) { slots[k].Close(); slots.Remove(k); }
+        foreach (var k in new List<int>(launchers.Keys)) if (!seenMon.Contains(k)) { launchers[k].Close(); launchers.Remove(k); }
+        FollowBars();
     }
 
-    static void Sync<T>(Dictionary<int, T> forms, WorkspaceStrip.MonitorState m, bool wanted, Func<T> create) where T : BarOverlay
+    // tell the slot finder which bar windows there are (they change when a bar restarts)
+    static void FollowBars()
+    {
+        var mons = WorkspaceStrip.Latest;
+        var list = new List<IntPtr>();
+        if (mons != null)
+            foreach (var m in mons) { var b = Bars.For(m.Rect); if (b != IntPtr.Zero) list.Add(b); }
+        Slots.SetBars(list);
+    }
+
+    static void Sync<K, T>(Dictionary<K, T> forms, K key, WorkspaceStrip.MonitorState m, bool wanted, Func<T> create) where T : BarOverlay
     {
         T f;
-        bool have = forms.TryGetValue(m.Index, out f);
-        if (!wanted) { if (have) { f.Close(); forms.Remove(m.Index); } return; }
-        if (!have) forms[m.Index] = f = create();
+        bool have = forms.TryGetValue(key, out f);
+        if (!wanted) { if (have) { f.Close(); forms.Remove(key); } return; }
+        if (!have) forms[key] = f = create();
         f.SetMonitor(m.Rect);
     }
 
@@ -275,19 +312,22 @@ static class StatusWidgets
         }
     }
 
-    // ---------------------------------------------------------------- cpu, network, sound (right end)
-    sealed class RightForm : BarOverlay
+    // ---------------------------------------------------------------- cpu, network or sound, over its placeholder
+    sealed class SlotForm : BarOverlay
     {
-        RectangleF cpuRect, netRect, volRect;
+        public readonly string Id;
+        RectangleF item;
 
-        public RightForm() : base("omarchy-status") { }
+        public SlotForm(string id) : base("omarchy-" + id) { Id = id; }
+
+        float ItemWidth { get { return Id == "cpu" ? ItemCpu : Id == "network" ? ItemNet : ItemVol; } }
 
         protected override Rectangle Place(Rectangle bar)
         {
-            int edge = (int)Math.Round(Edge * DpiScale);                  // gap to the screen edge, painted by us
-            int w = (int)Math.Ceiling(RightWidth * DpiScale) + edge;
-            int right = Math.Max(bar.Right, Monitor.Right);             // a right margin makes the bar window narrower
-            return new Rectangle(right - w, bar.Top, w, bar.Height);
+            var r = Slots.Get(Bar, Id);
+            if (r.IsEmpty) return Rectangle.Empty;
+            int pad = (int)Math.Round(2 * DpiScale);                   // cover the placeholder's glyphs completely
+            return new Rectangle(r.Left - pad, bar.Top, r.Width + 2 * pad, bar.Height);
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -295,11 +335,11 @@ static class StatusWidgets
             var g = e.Graphics;
             g.Clear(BackColor);
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            float x = 0, H = Height;
-            cpuRect = netRect = volRect = RectangleF.Empty;
-            if (showCpu) { cpuRect = new RectangleF(x, 0, ItemCpu * DpiScale, H); DrawCpu(g, cpuRect); x += (ItemCpu + Spacing) * DpiScale; }
-            if (showNet) { netRect = new RectangleF(x, 0, ItemNet * DpiScale, H); DrawNet(g, netRect); x += (ItemNet + Spacing) * DpiScale; }
-            if (showVol) { volRect = new RectangleF(x, 0, ItemVol * DpiScale, H); DrawVolume(g, volRect); }
+            float w = ItemWidth * DpiScale;
+            item = new RectangleF(Math.Max(0, (Width - w) / 2f), 0, w, Height);
+            if (Id == "cpu") DrawCpu(g, item);
+            else if (Id == "network") DrawNet(g, item);
+            else DrawVolume(g, item);
         }
 
         // a gauge: arc from 7 to 5 o'clock, the part up to the load drawn bright, needle pointing at the load
@@ -382,9 +422,9 @@ static class StatusWidgets
         protected override void OnMouseUp(MouseEventArgs e)
         {
             base.OnMouseUp(e);
-            if (cpuRect.Contains(e.Location) && e.Button == MouseButtons.Left) Launch("taskmgr.exe");
-            else if (netRect.Contains(e.Location) && e.Button == MouseButtons.Left) OpenPanel("network", AnchorPoint());
-            else if (volRect.Contains(e.Location))
+            if (Id == "cpu" && e.Button == MouseButtons.Left) Launch("taskmgr.exe");
+            else if (Id == "network" && e.Button == MouseButtons.Left) OpenPanel("network", AnchorPoint());
+            else if (Id == "sound")
             {
                 if (e.Button == MouseButtons.Left) OpenPanel("audio", AnchorPoint());
                 else if (e.Button == MouseButtons.Right || e.Button == MouseButtons.Middle)
@@ -396,7 +436,7 @@ static class StatusWidgets
         {
             base.OnMouseWheel(e);
             int volume = sound == null ? -1 : sound.Volume;
-            if (!volRect.Contains(e.Location) || volume < 0) return;
+            if (Id != "sound" || volume < 0) return;
             try { Audio.SetVolume(Audio.Output, volume + (e.Delta > 0 ? 5 : -5)); } catch { }
         }
     }

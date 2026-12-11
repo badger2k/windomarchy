@@ -732,7 +732,14 @@ class BarPage : Page
         new[] { "Battery", "Battery", "right" },
         new[] { "Keyboard", "Keyboard layout", "right" },
         new[] { "Update", "komorebi update available", "right" },
+        // drawn by OmarchyHelper over a placeholder (BarSlots), so they can go anywhere among the others
+        new[] { "Omarchy:cpu", "CPU gauge (Windomarchy)", "right" },
+        new[] { "Omarchy:network", "Network icon (Windomarchy)", "right" },
+        new[] { "Omarchy:sound", "Sound (Windomarchy)", "right" },
     };
+
+    static bool IsOurs(string kind) { return kind.StartsWith("Omarchy:"); }
+    static string OurId(string kind) { return kind.Substring("Omarchy:".Length); }
 
     void Load()
     {
@@ -747,12 +754,17 @@ class BarPage : Page
                 if (d == null || d.Count != 1) continue;
                 string kind = d.Keys.First();
                 var settings = Json.Obj(d[kind]) ?? new Dictionary<string, object>();
+                string ours = BarSlots.IdOf(w);
+                if (ours != null) kind = "Omarchy:" + ours;
                 if (widgets.Any(x => x.Kind == kind)) continue;
                 bool on = kind == "Komorebi" || Json.Bool(Json.Get(settings, "enable"), true);
                 widgets.Add(new Widget { Kind = kind, Pos = pos, On = on, Settings = settings });
             }
+        helper = HelperSettings.Load();
         foreach (var c in Catalog)
-            if (!widgets.Any(x => x.Kind == c[0])) widgets.Add(new Widget { Kind = c[0], Pos = c[2], On = false, Settings = Defaults(c[0]) });
+            if (!widgets.Any(x => x.Kind == c[0]))
+                widgets.Add(new Widget { Kind = c[0], Pos = c[2], Settings = Defaults(c[0]),
+                    On = IsOurs(c[0]) && HelperSettings.Flag(helper, BarSlots.Key(OurId(c[0])), true) });
         foreach (var w in widgets)
         {
             var c = Catalog.FirstOrDefault(x => x[0] == w.Kind);
@@ -760,8 +772,9 @@ class BarPage : Page
         }
         // keep the bar's order: left, center, right
         widgets = widgets.OrderBy(w => Array.IndexOf(Positions, w.Pos)).ThenBy(w => widgets.IndexOf(w)).ToList();
-        helper = HelperSettings.Load();
     }
+
+    bool OurCpuOn { get { return widgets.Any(x => x.Kind == "Omarchy:cpu" && x.On); } }
 
     protected override void Build()
     {
@@ -778,11 +791,8 @@ class BarPage : Page
         Body.Add(new Heading("Omarchy widgets", "Drawn by OmarchyHelper on top of the bar"), 0);
         AddHelperToggle("Launcher", "App grid at the far left; click to open Flow Launcher", "bar_launcher");
         AddHelperToggle("Workspaces", "1-5 always, 6-10 when used; click to switch", "bar_workspaces");
-        AddHelperToggle("CPU", "Gauge with the CPU load; click for Task Manager. Replaces komorebi-bar's CPU widget", "bar_cpu");
-        AddHelperToggle("Network", "Wi-Fi / Ethernet icon; click for the network panel", "bar_network");
-        AddHelperToggle("Sound", "Volume; click for the sound panel, scroll to change, right-click to mute", "bar_volume");
 
-        Body.Add(new Heading("komorebi-bar widgets", "Order with the arrows; position cycles Left / Center / Right"), 0);
+        Body.Add(new Heading("Bar widgets", "Order with the arrows; position cycles Left / Center / Right"), 0);
         for (int i = 0; i < widgets.Count; i++) AddWidgetRow(widgets[i]);
 
         Body.Add(new Heading("Look", null), 0);
@@ -808,11 +818,6 @@ class BarPage : Page
             helper = HelperSettings.Load();
             helper[key] = on;
             try { HelperSettings.Save(helper); Say(label + (on ? " shown" : " hidden")); } catch (Exception e) { Fail(e.Message); }
-            if (key == "bar_cpu" && on)
-            {
-                var cpu = widgets.FirstOrDefault(x => x.Kind == "Cpu");
-                if (cpu != null && cpu.On) { cpu.On = false; Queue(); Render(); }
-            }
         };
         Body.Add(new Row(label, hint, t), 0);
     }
@@ -829,13 +834,10 @@ class BarPage : Page
             w.On = on;
             // komorebi-bar's Network widget only shows an icon unless activity is switched on
             if (on && w.Kind == "Network") { w.Settings["show_activity"] = true; w.Settings["show_total_activity"] = false; }
-            // komorebi-bar's CPU widget and the Omarchy CPU gauge replace each other
-            if (on && w.Kind == "Cpu" && HelperSettings.Flag(HelperSettings.Load(), "bar_cpu", true))
-            {
-                helper = HelperSettings.Load(); helper["bar_cpu"] = false;
-                try { HelperSettings.Save(helper); } catch { }
-                Render();
-            }
+            // komorebi-bar's CPU widget and the Windomarchy CPU gauge replace each other
+            string other = w.Kind == "Cpu" ? "Omarchy:cpu" : w.Kind == "Omarchy:cpu" ? "Cpu" : null;
+            var o = other == null ? null : widgets.FirstOrDefault(x => x.Kind == other);
+            if (on && o != null && o.On) { o.On = false; Render(); }
             Queue();
         };
         pos.Changed += i =>
@@ -849,7 +851,10 @@ class BarPage : Page
         up.Pressed += delegate { MoveWidget(w, -1); };
         down.Pressed += delegate { MoveWidget(w, 1); };
         string where = w.Kind == "Systray" ? "Main display only; pick its icons on the Tray page"
-                     : w.Kind == "Cpu" ? "komorebi-bar's icon; turning it on turns the Omarchy CPU gauge off" : null;
+                     : w.Kind == "Cpu" ? "komorebi-bar's icon; turning it on turns the Windomarchy CPU gauge off"
+                     : w.Kind == "Omarchy:cpu" ? "Needle gauge; click for Task Manager"
+                     : w.Kind == "Omarchy:network" ? "Wi-Fi / Ethernet icon; click for the network panel"
+                     : w.Kind == "Omarchy:sound" ? "Volume; click for the sound panel, scroll to change, right-click to mute" : null;
         Body.Add(new Row(w.Label, where, pos, up, down, t), 0);
     }
 
@@ -892,9 +897,10 @@ class BarPage : Page
                     {
                         if (w.Kind == "Systray" && !tray) continue;
                         if (w.Kind == "Komorebi" && !w.On) continue;       // no "enable" switch for this one
+                        if (IsOurs(w.Kind)) { list.Add(BarSlots.Entry(OurId(w.Kind), font.Value / 2.0, w.On)); continue; }
                         var s = new Dictionary<string, object>(w.Settings);
                         if (w.Kind != "Komorebi") s["enable"] = w.On;
-                        if (w.Kind == "Cpu" && HelperSettings.Flag(HelperSettings.Load(), "bar_cpu", true)) s["enable"] = false;
+                        if (w.Kind == "Cpu" && OurCpuOn) s["enable"] = false;
                         if (w.Kind == "Systray") { var cur = CurrentSystray(bar); if (cur != null) foreach (var kv in cur) if (kv.Key != "enable") s[kv.Key] = kv.Value; }
                         list.Add(new Dictionary<string, object> { { w.Kind, s } });
                     }
@@ -911,6 +917,15 @@ class BarPage : Page
                 if (spacing.Value != startLook[2]) bar["widget_spacing"] = spacing.Value;
                 Json.WriteFile(cfg, bar);
             }
+            // OmarchyHelper keeps its own switches for these in step (it adds placeholders that are missing)
+            var h = HelperSettings.Load();
+            bool hChanged = false;
+            foreach (var w in widgets.Where(x => IsOurs(x.Kind)))
+            {
+                string key = BarSlots.Key(OurId(w.Kind));
+                if (HelperSettings.Flag(h, key, true) != w.On) { h[key] = w.On; hChanged = true; }
+            }
+            if (hChanged) HelperSettings.Save(h);
             Say("Bar updated");
         }
         catch (Exception e) { Fail("Could not save the bar: " + e.Message); }

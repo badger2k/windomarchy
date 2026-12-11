@@ -1,10 +1,11 @@
 // BarOverlay: the shared base of everything OmarchyHelper draws on top of komorebi-bar (workspace strip,
-// launcher, CPU / network / sound). One place finds the bar windows, keeps the overlays just above them in
+// launcher, CPU / network / sound, and where those go: Slots). One place finds the bar windows, keeps the overlays just above them in
 // z-order and reads the bar's theme colours. All overlays are tracked by one 1 s timer plus komorebi state
 // changes, instead of a fast timer per feature. Part of OmarchyHelper.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Drawing;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -75,8 +76,9 @@ static class BarTheme
 }
 
 // ---------------------------------------------------------------------- the bar windows
-// The komorebi-bar window of a monitor is the one titled "komorebi-bar" whose top-left corner is the
-// monitor's top-left corner. Cached; looked up again (one window enumeration for all overlays) when the
+// The komorebi-bar window of a monitor is the one titled "komorebi-bar" whose top-left corner is at the
+// monitor's top-left corner (a few px either way: on monitors with another scale factor komorebi-bar's
+// rounding can be off by one). Cached; looked up again (one window enumeration for all overlays) when the
 // cached window is gone or has moved, e.g. while a bar restarts.
 static class Bars
 {
@@ -88,24 +90,32 @@ static class Bars
     delegate bool EnumProc(IntPtr h, IntPtr l);
     [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
 
-    static readonly Dictionary<Point, IntPtr> cache = new Dictionary<Point, IntPtr>();
+    static readonly Dictionary<Point, IntPtr> cache = new Dictionary<Point, IntPtr>();   // monitor corner -> bar
+    static readonly List<IntPtr> found = new List<IntPtr>();
     static int lastScan;
+    const int Slack = 4;
+
+    static bool At(IntPtr h, Point corner)
+    {
+        RECT r;
+        return IsWindow(h) && GetWindowRect(h, out r) && Math.Abs(r.Left - corner.X) <= Slack && Math.Abs(r.Top - corner.Y) <= Slack;
+    }
 
     public static IntPtr For(Rectangle monitor)
     {
         var corner = monitor.Location;
         IntPtr h;
-        RECT r;
-        if (cache.TryGetValue(corner, out h) && IsWindow(h) && GetWindowRect(h, out r) && r.Left == corner.X && r.Top == corner.Y) return h;
-        if (unchecked(Environment.TickCount - lastScan) < 500) return IntPtr.Zero;   // a scan just now found nothing
-        Scan();
-        return cache.TryGetValue(corner, out h) ? h : IntPtr.Zero;
+        if (cache.TryGetValue(corner, out h) && At(h, corner)) return h;
+        cache.Remove(corner);
+        if (unchecked(Environment.TickCount - lastScan) >= 500) Scan();               // not again right after a scan
+        foreach (var b in found) if (At(b, corner)) { cache[corner] = b; return b; }
+        return IntPtr.Zero;
     }
 
     static void Scan()
     {
         lastScan = Environment.TickCount;
-        cache.Clear();
+        found.Clear();
         var pids = new HashSet<uint>();
         foreach (var p in Process.GetProcessesByName("komorebi-bar")) { pids.Add((uint)p.Id); p.Dispose(); }
         if (pids.Count == 0) return;
@@ -116,8 +126,7 @@ static class Bars
             if (!pids.Contains(pid)) return true;
             title.Length = 0;
             GetWindowText(h, title, 32);
-            RECT r;
-            if (title.ToString() == "komorebi-bar" && GetWindowRect(h, out r)) cache[new Point(r.Left, r.Top)] = h;
+            if (title.ToString() == "komorebi-bar") found.Add(h);
             return true;
         }, IntPtr.Zero);
     }
@@ -137,6 +146,7 @@ abstract class BarOverlay : Form
 
     static readonly List<BarOverlay> all = new List<BarOverlay>();
     static System.Windows.Forms.Timer timer;
+    public static event Action Ticked;    // every second, before the overlays follow their bars
 
     protected Rectangle Monitor;          // physical pixels
     protected float DpiScale = 1f;           // DPI scale of the bar
@@ -151,7 +161,7 @@ abstract class BarOverlay : Form
         if (timer == null)
         {
             timer = new System.Windows.Forms.Timer { Interval = 1000 };       // keeps up with bar restarts and moves
-            timer.Tick += delegate { foreach (var o in all.ToArray()) o.Track(); };
+            timer.Tick += delegate { var t = Ticked; if (t != null) t(); foreach (var o in all.ToArray()) o.Track(); };
             timer.Start();
             BarTheme.Changed += delegate { foreach (var o in all.ToArray()) { o.BackColor = BarTheme.Background; o.Invalidate(); } };
         }
@@ -207,5 +217,108 @@ abstract class BarOverlay : Form
     {
         TextRenderer.DrawText(g, text, BarTheme.Font(DpiScale), Rectangle.Round(r), c,
             TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
+    }
+}
+
+// ---------------------------------------------------------------------- where the status widgets go
+// komorebi-bar (egui) publishes its widgets through UI Automation with their screen rectangles. The
+// placeholders (BarSlots in Json.cs) are found there once a second, on a background thread so a busy
+// bar never blocks the helper's windows. Coordinates are physical pixels (the helper is DPI aware).
+static class Slots
+{
+    static readonly object gate = new object();
+    static List<IntPtr> bars = new List<IntPtr>();
+    static volatile Dictionary<IntPtr, Dictionary<string, Rectangle>> found = new Dictionary<IntPtr, Dictionary<string, Rectangle>>();
+    static readonly AutoResetEvent wake = new AutoResetEvent(false);
+    static SynchronizationContext ui;
+    public static event Action Changed;                                     // UI thread
+
+    public static void Start()
+    {
+        if (ui != null) return;
+        ui = SynchronizationContext.Current;
+        var t = new Thread(Loop) { IsBackground = true, Name = "bar-slots", Priority = ThreadPriority.BelowNormal };
+        t.SetApartmentState(ApartmentState.MTA);
+        t.Start();
+    }
+
+    // the bar windows to look at (UI thread)
+    public static void SetBars(List<IntPtr> list)
+    {
+        lock (gate)
+        {
+            if (list.Count == bars.Count && !list.Except(bars).Any()) return;
+            bars = list;
+        }
+        wake.Set();
+    }
+
+    public static void Refresh() { wake.Set(); }
+
+    public static Rectangle Get(IntPtr bar, string id)
+    {
+        Dictionary<string, Rectangle> d; Rectangle r;
+        return found.TryGetValue(bar, out d) && d.TryGetValue(id, out r) ? r : Rectangle.Empty;
+    }
+
+    public static bool Any(string id)
+    {
+        foreach (var d in found.Values) if (d.ContainsKey(id)) return true;
+        return false;
+    }
+
+    static void Loop()
+    {
+        var cache = new System.Windows.Automation.CacheRequest();
+        cache.Add(System.Windows.Automation.AutomationElement.NameProperty);
+        cache.Add(System.Windows.Automation.AutomationElement.BoundingRectangleProperty);
+        cache.AutomationElementMode = System.Windows.Automation.AutomationElementMode.None;   // values only, no live references
+        var text = new System.Windows.Automation.PropertyCondition(System.Windows.Automation.AutomationElement.ControlTypeProperty,
+                                                                   System.Windows.Automation.ControlType.Text);
+        var roots = new Dictionary<IntPtr, System.Windows.Automation.AutomationElement>();
+        while (true)
+        {
+            wake.WaitOne(1000);
+            List<IntPtr> list;
+            lock (gate) list = bars;
+            var next = new Dictionary<IntPtr, Dictionary<string, Rectangle>>();
+            foreach (var h in list)
+            {
+                try
+                {
+                    System.Windows.Automation.AutomationElement root;
+                    if (!roots.TryGetValue(h, out root)) roots[h] = root = System.Windows.Automation.AutomationElement.FromHandle(h);
+                    System.Windows.Automation.AutomationElementCollection all;
+                    using (cache.Activate()) all = root.FindAll(System.Windows.Automation.TreeScope.Descendants, text);
+                    var d = new Dictionary<string, Rectangle>();
+                    foreach (System.Windows.Automation.AutomationElement e in all)
+                    {
+                        string id = BarSlots.IdOfText(e.Cached.Name);
+                        if (id == null) continue;
+                        var r = e.Cached.BoundingRectangle;
+                        if (r.IsEmpty || r.Width <= 0) continue;
+                        d[id] = Rectangle.FromLTRB((int)Math.Floor(r.Left), (int)Math.Floor(r.Top), (int)Math.Ceiling(r.Right), (int)Math.Ceiling(r.Bottom));
+                    }
+                    next[h] = d;
+                }
+                catch { roots.Remove(h); }
+            }
+            foreach (var h in roots.Keys.ToList()) if (!list.Contains(h)) roots.Remove(h);
+            if (Same(next, found)) continue;
+            found = next;
+            ui.Post(delegate { var c = Changed; if (c != null) c(); }, null);
+        }
+    }
+
+    static bool Same(Dictionary<IntPtr, Dictionary<string, Rectangle>> a, Dictionary<IntPtr, Dictionary<string, Rectangle>> b)
+    {
+        if (a.Count != b.Count) return false;
+        foreach (var kv in a)
+        {
+            Dictionary<string, Rectangle> o;
+            if (!b.TryGetValue(kv.Key, out o) || o.Count != kv.Value.Count) return false;
+            foreach (var x in kv.Value) { Rectangle r; if (!o.TryGetValue(x.Key, out r) || r != x.Value) return false; }
+        }
+        return true;
     }
 }

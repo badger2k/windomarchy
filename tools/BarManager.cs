@@ -44,6 +44,7 @@ static class BarManager
     static readonly Dictionary<string, int> missingTicks = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
     static readonly Dictionary<string, List<int>> starts = new Dictionary<string, List<int>>(StringComparer.OrdinalIgnoreCase);
     static string lastLayout = "";
+    static int stableTicks;
     static readonly Dictionary<string, int> hungTicks = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
     [DllImport("user32.dll")] static extern bool IsHungAppWindow(IntPtr h);
     static readonly HashSet<string> restartRequests = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -90,9 +91,12 @@ static class BarManager
         int primIdx = 0;
         foreach (var m in mons) if (m.Rect.Contains(prim.X + prim.Width / 2, prim.Y + prim.Height / 2)) { primIdx = m.Index; break; }
 
-        // wait until the display layout has been the same for one full tick (displays settle in steps)
+        // wait until the display layout has been the same for three ticks (~9 s): with several monitors
+        // they wake from sleep / lock one after the other, and bars stopped or moved for a passing state
+        // would restart again and again
         string layout = primIdx + "|" + string.Join(";", mons.Select(m => m.Index + ":" + m.Rect));
-        if (layout != lastLayout) { if (lastLayout != "") log("bars: display layout changed: " + layout); lastLayout = layout; return; }
+        if (layout != lastLayout) { if (lastLayout != "") log("bars: display layout changed: " + layout); lastLayout = layout; stableTicks = 0; return; }
+        if (stableTicks < 2) { stableTicks++; return; }
 
         var configs = BarConfigs();
         if (configs.Count == 0) return;

@@ -15,7 +15,7 @@
 // 10. Keeps Windows' own focus follows mouse on when that is the chosen mode (see HoverFocus.cs).
 //
 // Flags: --no-square-corners   --no-spawn-at-cursor   --no-workspaces   --keep-start-menu-key   --no-auto-manage   --no-bar-manager   --no-status   --no-scroll-clip   --log
-// Build: csc /target:winexe /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Core.dll /r:System.Management.dll OmarchyHelper.cs WorkspaceStrip.cs WinKeyMask.cs BarManager.cs StatusWidgets.cs ScrollingViewport.cs CursorHider.cs HoverFocus.cs BarOverlay.cs Json.cs SystemApis.cs
+// Build: csc /target:winexe /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Core.dll /r:System.Management.dll /lib:<Framework64\v4.0.30319\WPF> /r:UIAutomationClient.dll /r:UIAutomationTypes.dll /r:WindowsBase.dll OmarchyHelper.cs WorkspaceStrip.cs WinKeyMask.cs BarManager.cs StatusWidgets.cs ScrollingViewport.cs CursorHider.cs HoverFocus.cs BarOverlay.cs Json.cs SystemApis.cs
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -238,7 +238,20 @@ static class OmarchyHelper
         manageCandidate = IntPtr.Zero;
         manageTimer.Stop();
         Log(string.Format("not tiled by komorebi, asking it to manage {0} class={1} proc={2}", fg, ClassName(fg), ProcessName(fg)));
-        ThreadPool.QueueUserWorkItem(delegate { if (GetForegroundWindow() == fg) RunKomorebic("manage"); });
+        // "manage" adds the window to komorebi's focused monitor, which need not be the one the window is on
+        // (it was sent to the main monitor from the others): move it back there.
+        int home = KomorebiMonitorOf(fg);
+        ThreadPool.QueueUserWorkItem(delegate
+        {
+            if (GetForegroundWindow() != fg) return;
+            RunKomorebic("manage");
+            if (home < 0) return;
+            Thread.Sleep(150);
+            string focused = RunKomorebic("query focused-monitor-index").Trim();
+            if (focused == home.ToString() || GetForegroundWindow() != fg) return;
+            RunKomorebic("move-to-monitor " + home);
+            Log("  managed window " + fg + " landed on monitor " + focused + ", moved back to " + home);
+        });
     }
 
     static bool IsCloaked(IntPtr h)
@@ -356,13 +369,21 @@ static class OmarchyHelper
     }
 
     // komorebi lists monitors in its own index order; "id" is the HMONITOR.
+    // komorebi's index of a monitor, from komorebi's own state (the order of "monitor-information" is not
+    // komorebi's numbering, which on three or more monitors sent windows to the wrong one)
     static int KomorebiMonitorIndex(IntPtr hmonitor)
     {
-        var ids = Regex.Matches(RunKomorebic("monitor-information"), "\"id\"\\s*:\\s*(\\d+)");
-        for (int i = 0; i < ids.Count; i++)
-            if (long.Parse(ids[i].Groups[1].Value) == hmonitor.ToInt64()) return i;
+        var info = new MONITORINFO { cbSize = Marshal.SizeOf(typeof(MONITORINFO)) };
+        var monitors = WorkspaceStrip.Latest;
+        if (monitors == null || !GetMonitorInfo(hmonitor, ref info)) return -1;
+        var r = info.rcMonitor;
+        int cx = (r.Left + r.Right) / 2, cy = (r.Top + r.Bottom) / 2;
+        foreach (var m in monitors) if (m.Rect.Contains(cx, cy)) return m.Index;
         return -1;
     }
+
+    // komorebi's index of the monitor a window is on
+    static int KomorebiMonitorOf(IntPtr hwnd) { return KomorebiMonitorIndex(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST)); }
 
     static void EnsureKomorebiMonitor(IntPtr hwnd, IntPtr targetMonitor)
     {

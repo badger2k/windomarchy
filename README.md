@@ -93,7 +93,9 @@ It also:
   - **CPU, sound and network on the bar**: a CPU gauge whose needle shows the load (click: Task Manager; it replaces
     komorebi-bar's own CPU widget), a volume widget (click: sound panel, right-click: mute, scroll: volume) and a
     network widget (Ethernet / Wi-Fi with signal; click: network panel), drawn in the theme colours.
-    Turn off with `--no-status` or in Settings > Bar
+    They sit among komorebi-bar's own widgets wherever you put them in Settings > Bar: each one keeps a blank
+    placeholder widget in the bar config, and the helper draws over it (it finds the placeholder through
+    Windows' UI Automation). Turn off with `--no-status` or in Settings > Bar
   - **Scrolling layout on several monitors**: komorebi parks the columns scrolled out of view next to the monitor, which
     puts them on top of the neighbouring display. The helper clips those windows (and their komorebi border) to their own
     monitor, so only what is on that monitor is drawn. Turn off with `--no-scroll-clip`

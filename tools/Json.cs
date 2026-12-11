@@ -204,6 +204,54 @@ public static class HelperSettings
     }
 }
 
+// OmarchyHelper's CPU, network and sound widgets have a place among komorebi-bar's own widgets: a
+// placeholder Date widget whose text is only U+2800 (blank Braille, which komorebi-bar does not drop
+// like spaces) reserves the room, and OmarchyHelper draws the widget on top of it (found through UI
+// Automation). The text's length tells the widgets apart (length % 3) and sizes the slot for the font.
+public static class BarSlots
+{
+    public static readonly string[] Ids = { "cpu", "network", "sound" };
+    static readonly double[] Widths = { 62, 24, 66 };            // logical px each widget needs
+    public const char Blank = '\u2800';
+
+    // the placeholder text for a widget at the bar's font size
+    public static string Text(string id, double fontSize)
+    {
+        int i = Array.IndexOf(Ids, id);
+        double perChar = 0.86 * (fontSize > 0 ? fontSize : 12.5);  // measured: 10.75 px per character at 12.5
+        int n = Math.Max(1, (int)Math.Ceiling(Widths[i] / perChar));
+        while (n % 3 != i) n++;
+        if (n < 3) n += 3;
+        return new string(Blank, n);
+    }
+
+    // the widget id of a placeholder text, or null
+    public static string IdOfText(string s)
+    {
+        if (string.IsNullOrEmpty(s) || s.Length < 3) return null;
+        foreach (char c in s) if (c != Blank) return null;
+        return Ids[s.Length % 3];
+    }
+
+    // the widget id of a bar config entry ({"Date": {"format": {"Custom": "..."}}}), or null
+    public static string IdOf(object entry)
+    {
+        var date = Json.Get(entry, "Date");
+        return date == null ? null : IdOfText(Json.Get(Json.Get(date, "format"), "Custom") as string);
+    }
+
+    public static Dictionary<string, object> Entry(string id, double fontSize, bool enable)
+    {
+        return new Dictionary<string, object> { { "Date", new Dictionary<string, object> {
+            { "enable", enable },
+            { "format", new Dictionary<string, object> { { "Custom", Text(id, fontSize) } } },
+            { "label_prefix", "None" } } } };
+    }
+
+    // settings.json key of the widget (kept in step with the bar configs)
+    public static string Key(string id) { return id == "cpu" ? "bar_cpu" : id == "network" ? "bar_network" : "bar_volume"; }
+}
+
 // Calls back on the given context once a file has stopped changing for 200 ms (editors and our own writes
 // often save in several steps). The folder must exist; it is created when missing.
 public sealed class FileWatch : IDisposable
