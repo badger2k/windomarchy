@@ -344,7 +344,7 @@ function Install-Helper([string]$Root) {
     New-Item -ItemType Directory -Force -Path $dir | Out-Null
     Copy-Item (Join-Path $Root 'tools\OmarchyHelper.cs'), (Join-Path $Root 'tools\WorkspaceStrip.cs'), (Join-Path $Root 'tools\WinKeyMask.cs'), (Join-Path $Root 'tools\BarManager.cs'),
               (Join-Path $Root 'tools\StatusWidgets.cs'), (Join-Path $Root 'tools\ScrollingViewport.cs'), (Join-Path $Root 'tools\CursorHider.cs'), (Join-Path $Root 'tools\HoverFocus.cs'), (Join-Path $Root 'tools\BarOverlay.cs'), (Join-Path $Root 'tools\Json.cs'), (Join-Path $Root 'tools\SystemApis.cs'),
-              (Join-Path $Root 'tools\OmarchySettings.cs'), (Join-Path $Root 'tools\Open-DefaultBrowser.ps1') $dir -Force
+              (Join-Path $Root 'tools\OmarchySettings.cs'), (Join-Path $Root 'tools\Open-DefaultBrowser.ps1'), (Join-Path $Root 'tools\OmarchyHelper.exe.config') $dir -Force
     Unblock-File "$dir\Open-DefaultBrowser.ps1" -ErrorAction SilentlyContinue   # run by whkd on the browser hotkeys
     $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
     if (-not (Test-Path $csc)) { Write-Note '.NET Framework C# compiler not found; skipping.'; return }

@@ -962,8 +962,18 @@ class TrayPage : Page
             Body.ResumeLayout();
             return;
         }
+        var hiddenGuids = new HashSet<string>(Json.List(Json.Get(Systray(Json.ReadFile(cfgs[0])), "hidden_icons")).Select(RuleGuid).Where(g => g != null));
+        Body.Add(new Heading("Windows icons", "Windows' own icons, one by one (off: behind the \u203A arrow)"), 0);
+        foreach (var w in WindowsIcons)
+        {
+            string label = w[0], guid = w[1];
+            var t = new Toggle { Checked = !hiddenGuids.Contains(guid) };
+            t.Changed += on => SetGuidHidden(guid, label, !on);
+            Body.Add(new Row(label, null, t), 0);
+        }
+
         var hidden = Hidden(cfgs[0]);
-        Body.Add(new Heading("Icons", "Off moves the icon behind the \u203A arrow in the tray. Apps that are not running are listed too"), 0);
+        Body.Add(new Heading("Apps", "Off moves all icons of the app behind the \u203A arrow in the tray. Apps that are not running are listed too"), 0);
         foreach (var a in Apps(hidden))
         {
             var t = new Toggle { Checked = !hidden.Contains(a.Exe) };
@@ -973,6 +983,25 @@ class TrayPage : Page
         }
         Body.Space(20);
         Body.ResumeLayout();
+    }
+
+    // Windows' own tray icons all belong to explorer.exe, so hiding by exe would take all of them; komorebi-bar can
+    // match one icon by its GUID instead. Sound and Bluetooth as seen on Windows 11 24H2+, network and battery are
+    // the GUIDs Windows registers next to the sound one.
+    static readonly string[][] WindowsIcons =
+    {
+        new[] { "Sound", "7820ae73-23e3-4229-82c1-e41cb67d5b9c" },
+        new[] { "Network", "7820ae74-23e3-4229-82c1-e41cb67d5b9c" },
+        new[] { "Battery", "7820ae75-23e3-4229-82c1-e41cb67d5b9c" },
+        new[] { "Bluetooth", "6da68f06-00f1-4e6e-8158-7f1ffd4f9db9" },
+    };
+
+    // { "guid": { "value": "(?i)<guid>", "matching_strategy": "Regex" } }: any case, with or without braces
+    static string RuleGuid(object rule)
+    {
+        var g = Json.Get(rule, "guid");
+        string v = g as string ?? Json.Get(g, "value") as string;
+        return v == null ? null : Regex.Replace(v, @"[^0-9A-Fa-f-]", "").ToLowerInvariant().Trim('-');
     }
 
     static List<string> TrayConfigs()
@@ -1041,6 +1070,25 @@ class TrayPage : Page
         return Path.GetFileNameWithoutExtension(exe);
     }
 
+
+    void SetGuidHidden(string guid, string name, bool hide)
+    {
+        try
+        {
+            foreach (var cfg in TrayConfigs())
+            {
+                var bar = Json.ReadFile(cfg);
+                var s = Systray(bar);
+                if (s == null) continue;
+                var list = Json.List(Json.Get(s, "hidden_icons")).Where(r => RuleGuid(r) != guid).ToList();
+                if (hide) list.Add(new Dictionary<string, object> { { "guid", new Dictionary<string, object> { { "value", "(?i)" + guid }, { "matching_strategy", "Regex" } } } });
+                if (list.Count > 0) s["hidden_icons"] = list; else s.Remove("hidden_icons");
+                Json.WriteFile(cfg, bar);
+            }
+            Say(name + (hide ? " hidden" : " shown"));
+        }
+        catch (Exception e) { Fail(e.Message); }
+    }
     void SetHidden(string exe, string name, bool hide)
     {
         try
@@ -1416,12 +1464,12 @@ static class Keybinds
             add("Resize", "Shorter", "komorebic resize-axis vertical decrease");
             for (int i = 0; i < 10; i++)
             {
-                add("Workspace", "Go to workspace " + (i + 1), "komorebic focus-workspace " + i);
+                add("Workspace", "Go to workspace " + (i + 1), "komorebic focus-monitor-at-cursor; komorebic focus-workspace " + i);
                 add("Workspace", "Move window to workspace " + (i + 1), "komorebic move-to-workspace " + i);
                 add("Workspace", "Send window to workspace " + (i + 1) + " (stay)", "komorebic send-to-workspace " + i);
             }
-            add("Workspace", "Next workspace", "komorebic cycle-workspace next");
-            add("Workspace", "Previous workspace", "komorebic cycle-workspace previous");
+            add("Workspace", "Next workspace", "komorebic focus-monitor-at-cursor; komorebic cycle-workspace next");
+            add("Workspace", "Previous workspace", "komorebic focus-monitor-at-cursor; komorebic cycle-workspace previous");
             add("Workspace", "Last used workspace", "komorebic focus-last-workspace");
             add("Workspace", "Toggle tiling on this workspace", "komorebic toggle-tiling");
             add("Monitor", "Next monitor", "komorebic cycle-monitor next");

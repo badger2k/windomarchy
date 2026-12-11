@@ -118,7 +118,7 @@ modelled on Omarchy's menu and its Super+Ctrl panels:
 | Page | What you can change |
 |---|---|
 | Bar | which widgets show, and where (left / center / right, order); bar height, font size, spacing |
-| Tray | which app icons the system tray on the bar shows (hidden ones sit behind the tray's arrow) |
+| Tray | which icons the system tray on the bar shows: per app, and Windows' own sound, network, battery and Bluetooth icons one by one (hidden ones sit behind the tray's arrow) |
 | Windows | gaps between windows and at the screen edge, window border, mouse follows focus, animations, focus follows mouse: Windows' own (default; hover to activate, also floating windows) or masir (komorebi's, tiled windows only), hide the cursor when the mouse is idle (off by default) |
 | Workspaces | tiling layout per monitor and workspace; tiling on / off per workspace (saved in `komorebi.json`, so it is remembered) |
 | Keybindings | every whkd shortcut: search, change, add (pick an action or a program, or type a command), remove, restore the original |
@@ -141,14 +141,14 @@ apps (Windows Settings > Privacy & security > Location).
 | Win+Shift+B / Win+Shift+Enter | Windows' current default browser (Win+Shift+Alt+B private window) |
 | Win+Shift+F / N / M | Explorer / Notepad / Spotify |
 | Win+Q / Win+W | close window (Windows' own Win+Q Search shortcut is turned off via `DisabledHotkeys`) |
-| Win+T | toggle floating |
+| Win+T / Win+Shift+T | toggle floating / tiling on or off for this workspace (until komorebi restarts; Settings > Workspaces remembers it) |
 | Win+F / Win+Ctrl+F | fullscreen / monocle |
 | Win+J | flip split |
 | Win+Arrows / Win+Shift+Arrows | focus / swap |
 | Win+`-` / Win+`+` (Shift = vertical) | resize |
-| Win+1…0 / Win+Shift+1…0 | workspace / move window there |
+| Win+1…0 / Win+Shift+1…0 | workspace of the monitor under the mouse / move window there |
 | Win+Shift+Alt+1…0 | send window silently |
-| Win+Tab, Win+Shift+Tab, Win+Ctrl+Tab | next / previous / last workspace |
+| Win+Tab, Win+Shift+Tab, Win+Ctrl+Tab | next / previous workspace of the monitor under the mouse / last workspace |
 | Win+Alt+Arrows, Win+Alt+G, Win+Alt+Tab | stack / unstack / cycle stack |
 | Ctrl+Alt+Tab | next monitor |
 | Win+Ctrl+Shift+Space | theme picker |
