@@ -44,6 +44,16 @@ static class WinKeyMask
         return hook != IntPtr.Zero;
     }
 
+    // Presses and releases the mask key: harmless, but this process then got the last input, which Windows
+    // requires for handing the foreground to another window (see LauncherFocus.cs).
+    public static void TapMaskKey()
+    {
+        var inputs = new INPUT[2];
+        inputs[0] = Key(VK_MASK, 0);
+        inputs[1] = Key(VK_MASK, KEYEVENTF_KEYUP);
+        SendInput(2, inputs, Marshal.SizeOf(typeof(INPUT)));
+    }
+
     static IntPtr Hook(int code, IntPtr wParam, IntPtr lParam)
     {
         if (code >= 0)

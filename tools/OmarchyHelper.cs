@@ -14,9 +14,10 @@
 //  8. Scrolling layout: windows scrolled out of view stay off the neighbouring monitor (see ScrollingViewport.cs).
 //  9. Optionally hides the mouse pointer while the mouse is idle (see CursorHider.cs; off by default).
 // 10. Keeps Windows' own focus follows mouse on when that is the chosen mode (see HoverFocus.cs).
+// 11. Flow Launcher opened with Win+Space always gets the keyboard focus (see LauncherFocus.cs).
 //
 // Flags: --no-square-corners   --no-spawn-at-cursor   --no-workspaces   --keep-start-menu-key   --no-auto-manage   --no-bar-manager   --no-status   --no-scroll-clip   --log
-// Build: csc /target:winexe /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Core.dll /r:System.Management.dll /lib:<Framework64\v4.0.30319\WPF> /r:UIAutomationClient.dll /r:UIAutomationTypes.dll /r:WindowsBase.dll OmarchyHelper.cs WorkspaceStrip.cs WinKeyMask.cs BarManager.cs StatusWidgets.cs ScrollingViewport.cs CursorHider.cs HoverFocus.cs BarOverlay.cs Json.cs SystemApis.cs
+// Build: csc /target:winexe /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Core.dll /r:System.Management.dll /lib:<Framework64\v4.0.30319\WPF> /r:UIAutomationClient.dll /r:UIAutomationTypes.dll /r:WindowsBase.dll OmarchyHelper.cs WorkspaceStrip.cs WinKeyMask.cs BarManager.cs StatusWidgets.cs ScrollingViewport.cs CursorHider.cs HoverFocus.cs BarOverlay.cs LauncherFocus.cs Json.cs SystemApis.cs
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -492,6 +493,7 @@ static class OmarchyHelper
         if (ev == EVENT_OBJECT_CREATE) return;
         if (ev == EVENT_OBJECT_HIDE) { seen.Remove(hwnd); return; }                // hidden + re-shown = new spawn
         if (GetAncestor(hwnd, GA_ROOT) != hwnd) return;                            // top-level only
+        if (ev == EVENT_OBJECT_SHOW) LauncherFocus.OnShow(hwnd);
         if (squareCorners) Square(hwnd);
         if (ev != EVENT_OBJECT_SHOW || !(spawnAtCursor || focusNew)) return;
         if (!IsWindowVisible(hwnd) || !seen.Add(hwnd)) return;                      // first time visible only
@@ -540,6 +542,7 @@ static class OmarchyHelper
             if (scrollClip && komorebic != null) ScrollingViewport.Start();
             CursorHider.Start();                                      // does nothing until turned on in the settings
             HoverFocus.Start(Log);
+            LauncherFocus.Start(Log);                                 // Flow Launcher opened with Win+Space gets the keyboard
             StartWeekday();
             // one watcher for settings.json (written by Winomarchy Settings)
             LoadFocusNew();

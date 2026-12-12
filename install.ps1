@@ -343,7 +343,7 @@ function Install-Helper([string]$Root) {
     $dir = "$env:LOCALAPPDATA\OmarchyHelper"
     New-Item -ItemType Directory -Force -Path $dir | Out-Null
     Copy-Item (Join-Path $Root 'tools\OmarchyHelper.cs'), (Join-Path $Root 'tools\WorkspaceStrip.cs'), (Join-Path $Root 'tools\WinKeyMask.cs'), (Join-Path $Root 'tools\BarManager.cs'),
-              (Join-Path $Root 'tools\StatusWidgets.cs'), (Join-Path $Root 'tools\ScrollingViewport.cs'), (Join-Path $Root 'tools\CursorHider.cs'), (Join-Path $Root 'tools\HoverFocus.cs'), (Join-Path $Root 'tools\BarOverlay.cs'), (Join-Path $Root 'tools\Json.cs'), (Join-Path $Root 'tools\SystemApis.cs'),
+              (Join-Path $Root 'tools\StatusWidgets.cs'), (Join-Path $Root 'tools\ScrollingViewport.cs'), (Join-Path $Root 'tools\CursorHider.cs'), (Join-Path $Root 'tools\HoverFocus.cs'), (Join-Path $Root 'tools\BarOverlay.cs'), (Join-Path $Root 'tools\LauncherFocus.cs'), (Join-Path $Root 'tools\Json.cs'), (Join-Path $Root 'tools\SystemApis.cs'),
               (Join-Path $Root 'tools\OmarchySettings.cs'), (Join-Path $Root 'tools\Open-DefaultBrowser.ps1'), (Join-Path $Root 'tools\OmarchyHelper.exe.config') $dir -Force
     Unblock-File "$dir\Open-DefaultBrowser.ps1" -ErrorAction SilentlyContinue   # run by whkd on the browser hotkeys
     $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
@@ -351,7 +351,7 @@ function Install-Helper([string]$Root) {
     & $csc /nologo /target:winexe /optimize+ /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Core.dll /r:System.Management.dll `
         /lib:"$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\WPF" /r:UIAutomationClient.dll /r:UIAutomationTypes.dll /r:WindowsBase.dll `
         /out:"$dir\OmarchyHelper.exe" "$dir\OmarchyHelper.cs" "$dir\WorkspaceStrip.cs" "$dir\WinKeyMask.cs" "$dir\BarManager.cs" `
-        "$dir\StatusWidgets.cs" "$dir\ScrollingViewport.cs" "$dir\CursorHider.cs" "$dir\HoverFocus.cs" "$dir\BarOverlay.cs" "$dir\Json.cs" "$dir\SystemApis.cs" | Out-Host
+        "$dir\StatusWidgets.cs" "$dir\ScrollingViewport.cs" "$dir\CursorHider.cs" "$dir\HoverFocus.cs" "$dir\BarOverlay.cs" "$dir\LauncherFocus.cs" "$dir\Json.cs" "$dir\SystemApis.cs" | Out-Host
     if ($LASTEXITCODE -ne 0) { Write-Note 'OmarchyHelper failed to compile; skipping.'; return }
     & $csc /nologo /target:winexe /optimize+ /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Core.dll /r:Microsoft.CSharp.dll `
         /out:"$dir\OmarchySettings.exe" "$dir\OmarchySettings.cs" "$dir\Json.cs" "$dir\SystemApis.cs" | Out-Host
