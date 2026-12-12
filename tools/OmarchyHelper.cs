@@ -4,6 +4,7 @@
 //  2. Spawn at cursor: when a new app window first appears on a different monitor
 //     than the mouse cursor, it is moved to the cursor's monitor (like Hyprland),
 //     so komorebi tiles it there.
+//     Then the new window gets the focus and the cursor jumps to it (Settings > Windows, "focus_new_windows").
 //  3. Workspace strip on the bar (see WorkspaceStrip.cs).
 //  4. The Windows key alone no longer opens Start (see WinKeyMask.cs).
 //
@@ -48,6 +49,9 @@ static class OmarchyHelper
 
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int val, int size);
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int attr, out int val, int size);
+    [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int attr, out RECT val, int size);
+    [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
     [DllImport("user32.dll")] static extern IntPtr SetWinEventHook(uint min, uint max, IntPtr mod, WinEventProc proc, uint pid, uint tid, uint flags);
     [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc proc, IntPtr lParam);
     [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint flags);
@@ -77,6 +81,8 @@ static class OmarchyHelper
 
     // ---------------------------------------------------------------- state
     static bool squareCorners = true, spawnAtCursor = true, workspaces = true, maskWinKey = true, autoManage = true, barManager = true, statusWidgets = true, scrollClip = true;
+    static volatile bool focusNew = true;                 // settings.json "focus_new_windows": focus + cursor to new windows
+    static void LoadFocusNew() { focusNew = HelperSettings.Flag(HelperSettings.Load(), "focus_new_windows", true); }
     static string logPath;                                // --log: write decisions to %TEMP%\OmarchyHelper.log
     static void Log(string s) { if (logPath != null) try { System.IO.File.AppendAllText(logPath, DateTime.Now.ToString("HH:mm:ss.fff ") + s + Environment.NewLine); } catch { } }
     static readonly HashSet<IntPtr> seen = new HashSet<IntPtr>();
@@ -252,6 +258,44 @@ static class OmarchyHelper
             RunKomorebic("move-to-monitor " + home);
             Log("  managed window " + fg + " landed on monitor " + focused + ", moved back to " + home);
         });
+    }
+
+    // A new app window gets the focus and the cursor jumps to its middle, so it can be used (and typed into) at
+    // once. Waits until komorebi (and the spawn-at-cursor move) has tiled it; a window komorebi sent to a hidden
+    // workspace (cloaked) is left alone.
+    static readonly HashSet<System.Threading.Timer> focusTimers = new HashSet<System.Threading.Timer>();
+
+    static void FocusNewLater(IntPtr hwnd, int attempt = 0)
+    {
+        System.Threading.Timer t = null;
+        t = new System.Threading.Timer(delegate
+        {
+            lock (focusTimers) focusTimers.Remove(t);
+            t.Dispose();
+            try { FocusNew(hwnd, attempt); } catch (Exception e) { Log("focus new: " + e.Message); }
+        }, null, System.Threading.Timeout.Infinite, System.Threading.Timeout.Infinite);
+        lock (focusTimers) focusTimers.Add(t);
+        t.Change(attempt == 0 ? 400 : 300, System.Threading.Timeout.Infinite);
+    }
+
+    static void FocusNew(IntPtr hwnd, int attempt)
+    {
+        if (!IsWindowVisible(hwnd) || IsIconic(hwnd) || IsCloaked(hwnd)) return;
+        POINT c;
+        if (spawnAtCursor && attempt < 3 && GetCursorPos(out c) &&
+            MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) != MonitorFromPoint(c, MONITOR_DEFAULTTONEAREST))
+        {
+            FocusNewLater(hwnd, attempt + 1);                         // still being moved to the cursor's monitor
+            return;
+        }
+        if (GetForegroundWindow() != hwnd && !SetForegroundWindow(hwnd)) Log("focus new: Windows refused the focus for " + hwnd);
+        RECT r;                                                       // the visible frame, without the invisible resize border
+        if (DwmGetWindowAttribute(hwnd, 9, out r, Marshal.SizeOf(typeof(RECT))) != 0 && !GetWindowRect(hwnd, out r)) return;
+        if (r.Right - r.Left <= 0 || r.Bottom - r.Top <= 0) return;
+        POINT p;
+        if (GetCursorPos(out p) && p.X >= r.Left && p.X < r.Right && p.Y >= r.Top && p.Y < r.Bottom) return;   // already on it
+        SetCursorPos((r.Left + r.Right) / 2, (r.Top + r.Bottom) / 2);
+        Log("focus new: cursor moved to " + hwnd + " " + ProcessName(hwnd));
     }
 
     static bool IsCloaked(IntPtr h)
@@ -449,9 +493,11 @@ static class OmarchyHelper
         if (ev == EVENT_OBJECT_HIDE) { seen.Remove(hwnd); return; }                // hidden + re-shown = new spawn
         if (GetAncestor(hwnd, GA_ROOT) != hwnd) return;                            // top-level only
         if (squareCorners) Square(hwnd);
-        if (ev != EVENT_OBJECT_SHOW || !spawnAtCursor) return;
+        if (ev != EVENT_OBJECT_SHOW || !(spawnAtCursor || focusNew)) return;
         if (!IsWindowVisible(hwnd) || !seen.Add(hwnd)) return;                      // first time visible only
         if (!IsAppWindow(hwnd)) return;
+        if (focusNew) FocusNewLater(hwnd);
+        if (!spawnAtCursor) return;
         bool moved = MoveToCursorMonitor(hwnd, true);
         if (logPath != null) Log(string.Format("show {0} class={1} proc={2} {3}", hwnd, ClassName(hwnd), ProcessName(hwnd), moved ? "was on the wrong monitor at show time (late move)" : "already on the cursor monitor"));
     }
@@ -496,8 +542,10 @@ static class OmarchyHelper
             HoverFocus.Start(Log);
             StartWeekday();
             // one watcher for settings.json (written by Winomarchy Settings)
+            LoadFocusNew();
             settingsWatch = new FileWatch(HelperSettings.FilePath, System.Threading.SynchronizationContext.Current, delegate
             {
+                LoadFocusNew();
                 if (statusWidgets && komorebic != null) StatusWidgets.LoadSettings();
                 CursorHider.LoadSettings();
                 HoverFocus.LoadSettings();

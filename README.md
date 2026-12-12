@@ -69,11 +69,12 @@ It also:
 - builds **OmarchyHelper** (`tools/OmarchyHelper.cs`), a small background helper (~40 MB RAM) that
   - turns off Windows 11's rounded window corners (DWM corner-preference API; no system files are patched)
   - opens new windows on the monitor under the mouse cursor, like Hyprland: new app windows are moved to the
-    cursor's monitor while they are still hidden, so komorebi tiles them there directly (no flicker, the cursor
-    never jumps); if a window only gets positioned as it appears, komorebi is told to move it. Browsers such as
+    cursor's monitor while they are still hidden, so komorebi tiles them there directly (no flicker); if a window only gets positioned as it appears, komorebi is told to move it. Browsers such as
     Chrome, Brave and Firefox appear by "uncloaking", which komorebi files on its *focused* monitor, so the helper
     also points komorebi's focus at the cursor's monitor the moment a new window is created, and whenever the
     mouse is over an empty workspace
+  - a newly opened window gets the focus and the cursor jumps onto it, e.g. a terminal opened with a shortcut
+    (Settings > Windows > Jump to new windows)
   - draws the **workspace strip** on each bar: 1–5 always visible, 6–10 only while focused or holding
     windows; focused = filled accent box, with windows = subtle box, empty = dim number; click to switch
     (komorebi-bar's own widget can't do this, so the bar's left side is left empty for the strip)
@@ -119,7 +120,7 @@ modelled on Omarchy's menu and its Super+Ctrl panels:
 |---|---|
 | Bar | which widgets show, and where (left / center / right, order); bar height, font size, spacing |
 | Tray | which icons the system tray on the bar shows: per app, and Windows' own sound, network, battery and Bluetooth icons one by one (hidden ones sit behind the tray's arrow) |
-| Windows | gaps between windows and at the screen edge, window border, mouse follows focus, animations, focus follows mouse: Windows' own (default; hover to activate, also floating windows) or masir (komorebi's, tiled windows only), hide the cursor when the mouse is idle (off by default) |
+| Windows | gaps between windows and at the screen edge, window border, mouse follows focus, jump to new windows, animations, focus follows mouse: Windows' own (default; hover to activate, also floating windows) or masir (komorebi's, tiled windows only), hide the cursor when the mouse is idle (off by default) |
 | Workspaces | tiling layout per monitor and workspace; tiling on / off per workspace (saved in `komorebi.json`, so it is remembered) |
 | Keybindings | every whkd shortcut: search, change, add (pick an action or a program, or type a command), remove, restore the original |
 | Sound | output / input volume and mute, default output and input device |
